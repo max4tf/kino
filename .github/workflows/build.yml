@@ -65,6 +65,12 @@ jobs:
             -d "$APP/Contents/Frameworks/" \
             -p @executable_path/../Frameworks/ \
             -s /opt/homebrew/lib
+          for file in "$APP/Contents/MacOS/Kino" "$APP/Contents/Resources/ffmpeg" "$APP"/Contents/Frameworks/*; do
+            for path in $(otool -l "$file" | awk '/cmd LC_RPATH/{getline; getline; print $2}' | sort | uniq -d); do
+              install_name_tool -delete_rpath "$path" "$file"
+            done
+          done
+          otool -l "$APP/Contents/MacOS/Kino" | awk '/cmd LC_RPATH/{getline; getline; print "rpath: " $2}'
           if otool -L "$APP/Contents/MacOS/Kino" "$APP/Contents/Resources/ffmpeg" "$APP"/Contents/Frameworks/* | grep -E "^\s+(/opt/homebrew|/usr/local)"; then
             echo "Externe Bibliothekspfade gefunden"
             exit 1
