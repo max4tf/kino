@@ -15,7 +15,9 @@ final class MPVController: @unchecked Sendable {
     var onEvent: ((MPVEvent) -> Void)?
 
     private let eventQueue = DispatchQueue(label: "de.elou.kino.mpv.events")
+    private let loadLock = NSLock()
     private var destroyed = false
+    private var pendingLoad: String?
 
     init?(audio: Bool = true) {
         guard let created = mpv_create() else { return nil }
@@ -79,6 +81,18 @@ final class MPVController: @unchecked Sendable {
         Self.run(handle, arguments)
     }
 
+    func load(_ target: String) {
+        loadLock.lock()
+        let ready = renderContext != nil
+        if !ready {
+            pendingLoad = target
+        }
+        loadLock.unlock()
+        if ready {
+            command(["loadfile", target, "replace"])
+        }
+    }
+
     func setProperty(_ name: String, _ value: String) {
         guard !destroyed else { return }
         mpv_set_property_string(handle, name, value)
@@ -119,7 +133,14 @@ final class MPVController: @unchecked Sendable {
             renderError = String(cString: mpv_error_string(result))
             return false
         }
+        loadLock.lock()
         renderContext = context
+        let pending = pendingLoad
+        pendingLoad = nil
+        loadLock.unlock()
+        if let pending {
+            command(["loadfile", pending, "replace"])
+        }
         return true
     }
 

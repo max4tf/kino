@@ -259,7 +259,7 @@ enum RenderSelfTest {
             print("Bildtest: Render-Kontext fehlgeschlagen: \(controller.renderError ?? "?")")
             return false
         }
-        controller.command(["loadfile", file, "replace"])
+        controller.load(file)
 
         let deadline = Date().addingTimeInterval(20)
         var pixels = [UInt8](repeating: 0, count: Int(width * height * 4))
@@ -308,7 +308,7 @@ enum WindowSelfTest {
         window.makeKeyAndOrderFront(nil)
         app.activate(ignoringOtherApps: true)
         MPVLayer.diagnose = true
-        controller.command(["loadfile", file, "replace"])
+        controller.load(file)
 
         let end = Date().addingTimeInterval(10)
         while Date() < end {

@@ -55,7 +55,7 @@ final class PlayerModel {
         } else {
             target = first.path
         }
-        controller.command(["loadfile", target, "replace"])
+        controller.load(target)
     }
 
     func fail(_ message: String) {
