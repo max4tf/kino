@@ -11,11 +11,14 @@ final class MPVLayer: CAOpenGLLayer {
     let controller: MPVController
     private let renderQueue = DispatchQueue(label: "de.elou.kino.mpv.render")
     private var glContext: CGLContextObj?
+    private let stateLock = NSLock()
+    private var frameReady = false
+    private var forceRedraw = true
 
     init(controller: MPVController) {
         self.controller = controller
         super.init()
-        isAsynchronous = false
+        isAsynchronous = true
         needsDisplayOnBoundsChange = true
         backgroundColor = NSColor.black.cgColor
         autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
@@ -70,7 +73,7 @@ final class MPVLayer: CAOpenGLLayer {
             controller.setUpdateCallback({ pointer in
                 guard let pointer else { return }
                 let layer = Unmanaged<MPVLayer>.fromOpaque(pointer).takeUnretainedValue()
-                layer.requestRender()
+                layer.markFrameReady()
             }, context: Unmanaged.passUnretained(self).toOpaque())
         }
         return context
@@ -82,7 +85,14 @@ final class MPVLayer: CAOpenGLLayer {
         forLayerTime t: CFTimeInterval,
         displayTime ts: UnsafePointer<CVTimeStamp>?
     ) -> Bool {
-        true
+        stateLock.lock()
+        let force = forceRedraw
+        let ready = frameReady
+        frameReady = false
+        stateLock.unlock()
+        if force { return true }
+        guard ready else { return false }
+        return controller.renderUpdateFlags() & UInt64(MPV_RENDER_UPDATE_FRAME.rawValue) != 0
     }
 
     override func draw(
@@ -91,6 +101,9 @@ final class MPVLayer: CAOpenGLLayer {
         forLayerTime t: CFTimeInterval,
         displayTime ts: UnsafePointer<CVTimeStamp>?
     ) {
+        stateLock.lock()
+        forceRedraw = false
+        stateLock.unlock()
         var framebuffer: GLint = 0
         glGetIntegerv(GLenum(GL_DRAW_FRAMEBUFFER_BINDING), &framebuffer)
         var viewport: [GLint] = [0, 0, 0, 0]
@@ -114,18 +127,20 @@ final class MPVLayer: CAOpenGLLayer {
         glFlush()
     }
 
-    override func display() {
-        super.display()
-        CATransaction.flush()
+    func markFrameReady() {
+        stateLock.lock()
+        frameReady = true
+        stateLock.unlock()
     }
 
-    func requestRender() {
-        renderQueue.async { [weak self] in
-            self?.display()
-        }
+    func requestRedraw() {
+        stateLock.lock()
+        forceRedraw = true
+        stateLock.unlock()
     }
 
     func teardown() {
+        isAsynchronous = false
         renderQueue.sync {
             if let glContext {
                 CGLLockContext(glContext)
@@ -158,18 +173,18 @@ final class MPVVideoView: NSView {
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         videoLayer.contentsScale = window?.backingScaleFactor ?? 2
-        videoLayer.setNeedsDisplay()
+        videoLayer.requestRedraw()
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         videoLayer.contentsScale = window?.backingScaleFactor ?? 2
-        videoLayer.setNeedsDisplay()
+        videoLayer.requestRedraw()
     }
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        videoLayer.setNeedsDisplay()
+        videoLayer.requestRedraw()
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
