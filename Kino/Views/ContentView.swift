@@ -6,28 +6,20 @@ struct ContentView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(UpdateChecker.self) private var updater
     @Environment(\.modelContext) private var context
-    @State private var section: LibrarySection = .home
+    @State private var selection: SidebarItem = .home
     @State private var search = ""
-    @State private var scrollOffset: CGFloat = 0
     @State private var isDropTargeted = false
 
     var body: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .top) {
-                Theme.background
-
+        HStack(spacing: 0) {
+            Sidebar(selection: $selection)
+            GeometryReader { geometry in
                 page
-
-                TopBar(
-                    section: $section,
-                    search: $search,
-                    solid: scrollOffset > 24,
-                    onAdd: addFiles,
-                    onRefresh: refresh
-                )
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .environment(\.layout, LayoutMetrics(width: geometry.size.width))
             }
-            .environment(\.layout, LayoutMetrics(width: geometry.size.width))
         }
+        .background(Theme.background)
         .ignoresSafeArea()
         .background(WindowConfigurator())
         .onDrop(of: [UTType.fileURL], isTargeted: $isDropTargeted) { providers in
@@ -60,32 +52,38 @@ struct ContentView: View {
         .task {
             await updater.checkOnLaunch()
         }
-        .onChange(of: section) { _, _ in
-            scrollOffset = 0
+        .onChange(of: selection) { _, _ in
+            search = ""
         }
         .onChange(of: library.requestImport) { _, requested in
             guard requested else { return }
             library.requestImport = false
             addFiles()
         }
+        .onChange(of: library.requestDVDImport) { _, requested in
+            guard requested else { return }
+            library.requestDVDImport = false
+            selection = .dvd
+        }
     }
 
     @ViewBuilder
     private var page: some View {
-        if !search.isEmpty {
-            LibraryGridPage(section: nil, search: search, offset: $scrollOffset)
+        if selection == .dvd {
+            ImportView { selection = .home }
+        } else if !search.isEmpty {
+            LibraryGridPage(item: nil, search: $search, onImport: openImport)
                 .id("search")
-        } else if section == .home {
-            HomePage(offset: $scrollOffset)
-                .id(LibrarySection.home)
+        } else if selection == .home {
+            HomePage(search: $search, onImport: openImport)
         } else {
-            LibraryGridPage(section: section, search: "", offset: $scrollOffset)
-                .id(section)
+            LibraryGridPage(item: selection, search: $search, onImport: openImport)
+                .id(selection)
         }
     }
 
-    private func refresh() {
-        Task { await library.scan(context: context) }
+    private func openImport() {
+        selection = .dvd
     }
 
     private func addFiles() {
@@ -110,22 +108,22 @@ struct ContentView: View {
 struct DropOverlay: View {
     var body: some View {
         ZStack {
-            Theme.background.opacity(0.82)
-            VStack(spacing: 14) {
-                Image(systemName: "arrow.down.to.line")
-                    .font(.system(size: 40, weight: .bold))
-                    .foregroundStyle(Theme.accent)
-                Text("Loslassen zum Hinzufügen")
-                    .font(.system(size: 26, weight: .black))
+            Theme.background.opacity(0.85)
+            VStack(spacing: 12) {
+                Image(systemName: "square.and.arrow.down")
+                    .font(.system(size: 40, weight: .semibold))
+                Text("Loslassen, um Filme hinzuzufügen")
+                    .font(.system(size: 22, weight: .bold))
                 Text("MP4, M4V und MOV")
                     .foregroundStyle(Theme.textSecondary)
             }
+            .foregroundStyle(Theme.text)
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [10, 8]))
-                .foregroundStyle(Theme.accent.opacity(0.8))
-                .padding(18)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                .foregroundStyle(Color.white.opacity(0.5))
+                .padding(16)
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)

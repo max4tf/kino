@@ -2,107 +2,143 @@ import SwiftUI
 import SwiftData
 
 struct LibraryGridPage: View {
-    let section: LibrarySection?
-    let search: String
-    @Binding var offset: CGFloat
+    let item: SidebarItem?
+    @Binding var search: String
+    let onImport: () -> Void
     @Query private var movies: [Movie]
     @Environment(\.layout) private var layout
     @State private var sort: LibrarySort = .recent
 
     var body: some View {
-        TrackedScrollView(offset: $offset) {
-            VStack(alignment: .leading, spacing: 28) {
-                HStack(alignment: .lastTextBaseline, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(heading)
-                            .font(.system(size: layout.pageTitleSize, weight: .black))
-                            .tracking(-0.8)
-                            .lineLimit(1)
-                        Text("\(filtered.count) Titel")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                    Spacer()
-                    Menu {
-                        Picker("Sortieren", selection: $sort) {
-                            ForEach(LibrarySort.allCases) { item in
-                                Text(item.label).tag(item)
-                            }
-                        }
-                        .pickerStyle(.inline)
-                    } label: {
-                        Label(sort.label, systemImage: "arrow.up.arrow.down")
-                            .font(.system(size: 13, weight: .semibold))
-                    }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
-                }
-
-                if filtered.isEmpty {
-                    emptyState
-                } else {
-                    LazyVGrid(
-                        columns: Array(
-                            repeating: GridItem(.fixed(layout.gridPosterWidth), spacing: layout.spacing, alignment: .top),
-                            count: layout.gridColumns
-                        ),
-                        alignment: .leading,
-                        spacing: layout.spacing * 2
-                    ) {
-                        ForEach(filtered, id: \.uid) { movie in
-                            PosterCard(movie: movie, width: layout.gridPosterWidth)
-                        }
-                    }
-                }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                PageTopBar(search: $search, onImport: onImport)
+                header
+                    .padding(.horizontal, layout.gutter)
+                    .padding(.top, 14)
+                    .padding(.bottom, 24)
+                content
+                    .padding(.horizontal, layout.gutter)
+                    .padding(.bottom, 40)
             }
-            .padding(.horizontal, layout.gutter)
-            .padding(.top, 104)
-            .padding(.bottom, 56)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    private var heading: String {
-        if let section { return section.title }
-        return "Suche: „\(search)“"
+    private var header: some View {
+        HStack(alignment: .lastTextBaseline, spacing: 14) {
+            Text(heading)
+                .font(.system(size: 32, weight: .heavy))
+                .tracking(-0.64)
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+            Text("\(filtered.count) Titel")
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.textSecondary)
+            Spacer()
+            if item != .genres {
+                Menu {
+                    Picker("Sortieren", selection: $sort) {
+                        ForEach(LibrarySort.allCases) { option in
+                            Text(option.label).tag(option)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    Text(sort.label)
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if filtered.isEmpty {
+            emptyState
+        } else if item == .genres && search.isEmpty {
+            VStack(alignment: .leading, spacing: 32) {
+                ForEach(genreGroups, id: \.name) { group in
+                    SectionView(title: group.name) {
+                        posterGrid(group.movies)
+                    }
+                }
+            }
+        } else if item == .homeVideos && search.isEmpty {
+            LazyVGrid(columns: columns(layout.landscapeColumns, spacing: 20), alignment: .leading, spacing: 24) {
+                ForEach(filtered, id: \.uid) { movie in
+                    ContinueCard(movie: movie)
+                }
+            }
+        } else {
+            posterGrid(filtered)
+        }
+    }
+
+    private func posterGrid(_ list: [Movie]) -> some View {
+        LazyVGrid(columns: columns(layout.posterColumns, spacing: 16), alignment: .leading, spacing: 16) {
+            ForEach(list, id: \.uid) { movie in
+                PosterCard(movie: movie)
+            }
+        }
     }
 
     private var emptyState: some View {
-        VStack(spacing: 14) {
-            Image(systemName: search.isEmpty ? "film.stack" : "magnifyingglass")
-                .font(.system(size: 40, weight: .light))
-                .foregroundStyle(.white.opacity(0.35))
+        VStack(spacing: 12) {
+            Image(systemName: search.isEmpty ? "film" : "magnifyingglass")
+                .font(.system(size: 36, weight: .light))
+                .foregroundStyle(Theme.textSecondary)
             Text(search.isEmpty ? "Hier ist noch nichts" : "Keine Treffer")
-                .font(.system(size: 22, weight: .bold))
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(Theme.text)
             Text(search.isEmpty
-                 ? "Füg Filme hinzu oder leg bei einem Titel unter „Details“ fest, wo er erscheinen soll."
+                 ? "Importier eine DVD oder leg bei einem Titel unter „Details“ fest, wo er erscheinen soll."
                  : "Versuch es mit einem anderen Titel oder Genre.")
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
         }
-        .frame(maxWidth: .infinity, minHeight: 360)
+        .frame(maxWidth: .infinity, minHeight: 320)
+    }
+
+    private var heading: String {
+        if !search.isEmpty { return "Suche: „\(search)“" }
+        return item?.title ?? "Mediathek"
+    }
+
+    private var genreGroups: [(name: String, movies: [Movie])] {
+        let grouped = Dictionary(grouping: filtered) { movie in
+            movie.genre.trimmingCharacters(in: .whitespaces).isEmpty ? "Ohne Genre" : movie.genre
+        }
+        return grouped
+            .map { (name: $0.key, movies: $0.value.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }) }
+            .sorted { lhs, rhs in
+                if lhs.name == "Ohne Genre" { return false }
+                if rhs.name == "Ohne Genre" { return true }
+                return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+            }
     }
 
     private var filtered: [Movie] {
         var list = movies
-        switch section {
-        case .films:
-            list = list.filter { $0.kind == .film }
-        case .homeVideos:
-            list = list.filter { $0.kind == .home }
-        case .recent:
-            list = Array(list.sorted { $0.addedAt > $1.addedAt }.prefix(40))
-        case .home, .none:
-            break
-        }
         if !search.isEmpty {
             list = list.filter {
                 $0.title.localizedCaseInsensitiveContains(search)
                     || $0.genre.localizedCaseInsensitiveContains(search)
             }
+        } else {
+            switch item {
+            case .films:
+                list = list.filter { $0.kind == .film }
+            case .homeVideos:
+                list = list.filter { $0.kind == .home }
+            default:
+                break
+            }
         }
-        switch sort {
+        let order: LibrarySort = (item == .recent && search.isEmpty) ? .recent : sort
+        switch order {
         case .recent:
             list.sort { $0.addedAt > $1.addedAt }
         case .title:

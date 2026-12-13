@@ -1,6 +1,6 @@
 # Kino
 
-Eigene Filmbibliothek für den Mac im Streaming-Look (Dark Mode, responsiv). SwiftUI, SwiftData, AVKit.
+Eigene Filmbibliothek für den Mac, Dark Mode. SwiftUI, SwiftData, AVKit, ffmpeg.
 
 ## Version 1
 
@@ -51,6 +51,12 @@ Beim Start prüft Kino, ob es auf GitHub ein neueres Release gibt (`releases/lat
 Voraussetzung: Die App liegt im Ordner „Programme“ (bzw. einem Ordner mit Schreibrechten). Beim Starten aus Xcode (Debug) wird nicht geprüft.
 
 Neue Version veröffentlichen: neues Release mit höherer Versionsnummer anlegen, z. B. `v0.1.1`.
+
+## DVD-Import
+
+Seitenleiste → „DVD-Laufwerk“ oder „DVD importieren“ (⌘I). Kino erkennt eingelegte Video-DVDs (`VIDEO_TS`), wandelt den Haupttitel mit ffmpeg in MP4 (H.264 + AAC) um und legt ihn mit Titel, Jahr, Genre und optionalem Cover in der Mediathek ab. Nur DVDs ohne Kopierschutz.
+
+ffmpeg steckt in der App (Apple Silicon). Auf Intel-Macs wird ein über Homebrew installiertes ffmpeg genutzt.
 
 ## Geplant
 

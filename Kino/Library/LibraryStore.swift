@@ -5,6 +5,15 @@ import Observation
 import SwiftData
 import UniformTypeIdentifiers
 
+struct StorageInfo {
+    let used: Int64
+    let total: Int64
+
+    var fraction: Double {
+        total > 0 ? Double(used) / Double(total) : 0
+    }
+}
+
 @Observable
 @MainActor
 final class LibraryStore {
@@ -14,6 +23,7 @@ final class LibraryStore {
     let thumbnailFolder: URL
     var isScanning = false
     var requestImport = false
+    var requestDVDImport = false
     var thumbnailVersion = 0
 
     @ObservationIgnored private let cache = NSCache<NSString, NSImage>()
@@ -119,6 +129,39 @@ final class LibraryStore {
             .volumeAvailableCapacityForImportantUsage
         else { return nil }
         return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
+    func storageInfo() -> StorageInfo? {
+        guard let values = try? folder.resourceValues(forKeys: [
+            .volumeTotalCapacityKey,
+            .volumeAvailableCapacityForImportantUsageKey
+        ]),
+        let total = values.volumeTotalCapacity,
+        let available = values.volumeAvailableCapacityForImportantUsage,
+        total > 0
+        else { return nil }
+        let totalBytes = Int64(total)
+        return StorageInfo(used: max(totalBytes - available, 0), total: totalBytes)
+    }
+
+    func apply(_ metadata: ImportMetadata, toFileNamed fileName: String, context: ModelContext) {
+        let descriptor = FetchDescriptor<Movie>(predicate: #Predicate { $0.fileName == fileName })
+        guard let movie = try? context.fetch(descriptor).first else { return }
+        movie.title = metadata.title
+        movie.year = metadata.year
+        movie.genre = metadata.genre
+        movie.kind = metadata.kind
+        movie.addedAt = .now
+        if let cover = metadata.cover,
+           let tiff = cover.tiffRepresentation,
+           let bitmap = NSBitmapImageRep(data: tiff),
+           let data = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.85]) {
+            if (try? data.write(to: thumbnailURL(for: movie))) != nil {
+                movie.hasThumbnail = true
+                thumbnailVersion += 1
+            }
+        }
+        try? context.save()
     }
 
     func openFolder() {

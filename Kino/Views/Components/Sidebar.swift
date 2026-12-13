@@ -1,0 +1,129 @@
+import SwiftUI
+import SwiftData
+
+struct Sidebar: View {
+    @Binding var selection: SidebarItem
+    @Environment(DVDImporter.self) private var importer
+    @Environment(LibraryStore.self) private var library
+    @Query private var movies: [Movie]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 26) {
+            group("Mediathek") {
+                ForEach(SidebarItem.library) { item in
+                    SidebarRow(item: item, selected: selection == item) {
+                        selection = item
+                    }
+                }
+            }
+
+            group("Geräte") {
+                SidebarRow(item: .dvd, selected: selection == .dvd, dot: importer.disc != nil) {
+                    selection = .dvd
+                }
+            }
+
+            Spacer(minLength: 0)
+
+            StorageCard(count: movies.count)
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 52)
+        .padding(.bottom, 14)
+        .frame(width: 232)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Theme.sidebar)
+        .overlay(alignment: .top) {
+            DragRegion().frame(height: 44)
+        }
+        .overlay(alignment: .trailing) {
+            Rectangle().fill(Theme.border).frame(width: 1)
+        }
+    }
+
+    private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title.uppercased())
+                .font(.system(size: 11, weight: .semibold))
+                .tracking(0.66)
+                .foregroundStyle(Theme.textSecondary)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 8)
+            content()
+        }
+    }
+}
+
+struct SidebarRow: View {
+    let item: SidebarItem
+    let selected: Bool
+    var dot: Bool?
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: item.icon)
+                    .font(.system(size: 15, weight: .medium))
+                    .frame(width: 20)
+                Text(item.title)
+                    .font(.system(size: 14, weight: selected ? .semibold : .regular))
+                Spacer(minLength: 0)
+                if let dot {
+                    Circle()
+                        .fill(dot ? Theme.green : Theme.textSecondary.opacity(0.5))
+                        .frame(width: 8, height: 8)
+                }
+            }
+            .foregroundStyle(selected ? Theme.text : Theme.rowText)
+            .padding(.horizontal, 10)
+            .frame(height: 38)
+            .background(
+                selected ? Theme.selected : (hovering ? Theme.selected.opacity(0.45) : Color.clear),
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
+struct StorageCard: View {
+    let count: Int
+    @Environment(LibraryStore.self) private var library
+
+    var body: some View {
+        let storage = library.storageInfo()
+        Button {
+            library.openFolder()
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Speicher")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.textTertiary)
+                ProgressBar(value: storage?.fraction ?? 0, height: 6, track: Theme.track)
+                Text(detail(storage))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.surfaceHigh, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Ordner der Mediathek öffnen")
+    }
+
+    private func detail(_ storage: StorageInfo?) -> String {
+        let films = "\(count) \(count == 1 ? "Film" : "Filme")"
+        guard let storage else { return films }
+        let used = ByteCountFormatter.string(fromByteCount: storage.used, countStyle: .file)
+        let total = ByteCountFormatter.string(fromByteCount: storage.total, countStyle: .file)
+        return "\(used) von \(total) · \(films)"
+    }
+}

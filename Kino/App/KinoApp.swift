@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct KinoApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var library = LibraryStore()
+    @State private var importer = DVDImporter()
     private let updater = UpdateChecker.shared
 
     let container: ModelContainer = {
@@ -29,7 +30,8 @@ struct KinoApp: App {
             ContentView()
                 .environment(library)
                 .environment(updater)
-                .frame(minWidth: 720, minHeight: 520)
+                .environment(importer)
+                .frame(minWidth: 900, minHeight: 600)
                 .preferredColorScheme(.dark)
         }
         .modelContainer(container)
@@ -46,6 +48,10 @@ struct KinoApp: App {
                     library.requestImport = true
                 }
                 .keyboardShortcut("o")
+                Button("DVD importieren …") {
+                    library.requestDVDImport = true
+                }
+                .keyboardShortcut("i")
             }
         }
 
@@ -53,6 +59,7 @@ struct KinoApp: App {
             PlayerWindow(movieID: movieID)
                 .environment(library)
                 .environment(updater)
+                .environment(importer)
                 .preferredColorScheme(.dark)
         }
         .modelContainer(container)

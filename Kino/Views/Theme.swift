@@ -14,42 +14,43 @@ extension Color {
 }
 
 enum Theme {
-    static let background = Color(hex: 0x09090B)
-    static let surface = Color(hex: 0x141418)
-    static let surfaceHigh = Color(hex: 0x1E1E24)
-    static let accent = Color(hex: 0xF50D0D)
-    static let textSecondary = Color.white.opacity(0.62)
-    static let backgroundNS = NSColor(red: 0.035, green: 0.035, blue: 0.043, alpha: 1)
+    static let background = Color(hex: 0x0A0A0C)
+    static let sidebar = Color(hex: 0x141417)
+    static let border = Color(hex: 0x222226)
+    static let surface = Color(hex: 0x141417)
+    static let surfaceHigh = Color(hex: 0x1C1C20)
+    static let selected = Color(hex: 0x2A2A2F)
+    static let track = Color(hex: 0x2C2C31)
+    static let segment = Color(hex: 0x3A3A40)
+    static let text = Color(hex: 0xF5F5F7)
+    static let textSecondary = Color(hex: 0x8E8E93)
+    static let textTertiary = Color(hex: 0xAEAEB2)
+    static let rowText = Color(hex: 0xD1D1D6)
+    static let label = Color(hex: 0xC7C7CC)
+    static let accent = Color(hex: 0xE9A15B)
+    static let green = Color(hex: 0x30D158)
+    static let backgroundNS = NSColor(red: 0.039, green: 0.039, blue: 0.047, alpha: 1)
 
-    static func tint(for seed: String) -> Color {
+    static func palette(for seed: String) -> (background: Color, shape: Color) {
         let value = seed.unicodeScalars.reduce(UInt32(7)) { ($0 &* 31) &+ $1.value }
         let hue = Double(value % 360) / 360
-        return Color(hue: hue, saturation: 0.5, brightness: 0.34)
+        return (
+            Color(hue: hue, saturation: 0.42, brightness: 0.2),
+            Color(hue: hue, saturation: 0.5, brightness: 0.86)
+        )
     }
 }
 
 struct LayoutMetrics: Equatable {
-    var width: CGFloat = 1280
+    var width: CGFloat = 1208
 
-    var compact: Bool { width < 860 }
-    var gutter: CGFloat { width < 860 ? 24 : (width < 1500 ? 48 : 64) }
-    var spacing: CGFloat { width < 860 ? 10 : 14 }
-    var usable: CGFloat { max(width - gutter * 2, 280) }
-
-    var posterWidth: CGFloat { itemWidth(target: 190) }
-    var landscapeWidth: CGFloat { itemWidth(target: 340) }
-
-    var gridColumns: Int { max(2, Int((usable + spacing) / (176 + spacing))) }
-    var gridPosterWidth: CGFloat { (usable - spacing * CGFloat(gridColumns - 1)) / CGFloat(gridColumns) }
-
-    var heroHeight: CGFloat { min(max(width * 0.5, 460), 780) }
-    var heroTitleSize: CGFloat { width < 860 ? 40 : (width < 1400 ? 60 : 76) }
-    var pageTitleSize: CGFloat { width < 860 ? 30 : 42 }
-
-    private func itemWidth(target: CGFloat) -> CGFloat {
-        let visible = max(1, (usable / target).rounded(.down))
-        return (usable - spacing * visible) / (visible + 0.3)
-    }
+    var gutter: CGFloat { width < 700 ? 24 : 40 }
+    var usable: CGFloat { max(width - gutter * 2, 240) }
+    var posterColumns: Int { max(2, Int((usable + 16) / 156)) }
+    var landscapeColumns: Int { max(1, Int((usable + 20) / 270)) }
+    var heroHeight: CGFloat { min(max(400, width * 0.33), 560) }
+    var heroTitleSize: CGFloat { width < 700 ? 44 : 64 }
+    var wideImport: Bool { width >= 980 }
 }
 
 private struct LayoutKey: EnvironmentKey {
@@ -63,46 +64,56 @@ extension EnvironmentValues {
     }
 }
 
+private struct StyledButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    let background: Color
+    let foreground: Color
+    let horizontalPadding: CGFloat
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        configuration.label
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(foreground)
+            .padding(.horizontal, horizontalPadding)
+            .frame(height: 44)
+            .background(background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.4)
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
+
 struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 15, weight: .bold))
-            .padding(.horizontal, 24)
-            .frame(height: 46)
-            .foregroundStyle(.white)
-            .background(Theme.accent.opacity(configuration.isPressed ? 0.8 : 1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .shadow(color: Theme.accent.opacity(0.35), radius: 14, y: 6)
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+        StyledButtonBody(configuration: configuration, background: Theme.text, foreground: Theme.background, horizontalPadding: 24)
     }
 }
 
 struct SecondaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 15, weight: .semibold))
-            .padding(.horizontal, 22)
-            .frame(height: 46)
-            .foregroundStyle(.white)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .background(Color.white.opacity(configuration.isPressed ? 0.22 : 0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.white.opacity(0.14)))
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+        StyledButtonBody(configuration: configuration, background: Color.white.opacity(0.16), foreground: Theme.text, horizontalPadding: 20)
+    }
+}
+
+struct DarkButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        StyledButtonBody(configuration: configuration, background: Theme.surfaceHigh, foreground: Theme.text, horizontalPadding: 20)
     }
 }
 
 struct ProgressBar: View {
     let value: Double
     var height: CGFloat = 4
+    var track: Color = Color.white.opacity(0.25)
 
     var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
-                Rectangle().fill(.white.opacity(0.22))
-                Rectangle().fill(Theme.accent).frame(width: geometry.size.width * value)
+                Capsule().fill(track)
+                Capsule().fill(Theme.text).frame(width: geometry.size.width * min(max(value, 0), 1))
             }
         }
         .frame(height: height)
-        .clipShape(Capsule())
     }
 }
 
@@ -110,41 +121,45 @@ struct MetaRow: View {
     let movie: Movie
 
     var body: some View {
-        HStack(spacing: 10) {
-            if let year = movie.year {
-                Text(String(year))
-            }
-            if movie.duration > 0 {
-                Text(movie.duration.runtimeText)
-            }
-            Text(movie.genre.isEmpty ? movie.kind.singular : movie.genre)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.white.opacity(0.35)))
-        }
-        .font(.system(size: 14, weight: .semibold))
-        .foregroundStyle(.white.opacity(0.82))
+        Text(movie.metaLine)
+            .font(.system(size: 14))
+            .foregroundStyle(Theme.label)
     }
 }
 
-struct BrandMark: View {
-    var compact = false
+struct CircleIconButton: View {
+    let systemName: String
+    let help: String
+    let action: () -> Void
+    @State private var hovering = false
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image("Logo")
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(width: 24, height: 24)
-            if !compact {
-                Text("KINO")
-                    .font(.system(size: 19, weight: .black))
-                    .tracking(3.5)
-            }
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(Theme.text)
+                .frame(width: 36, height: 36)
+                .background(Color.white.opacity(hovering ? 0.2 : 0.1), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .contentShape(Rectangle())
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Kino")
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(help)
+        .accessibilityLabel(help)
+    }
+}
+
+struct SectionView<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(title)
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(Theme.text)
+            content
+        }
     }
 }
 
@@ -173,40 +188,9 @@ struct WindowConfigurator: NSViewRepresentable {
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
             window.backgroundColor = Theme.backgroundNS
-            window.isOpaque = true
         }
         return view
     }
 
     func updateNSView(_ view: NSView, context: Context) {}
-}
-
-struct ScrollOffsetKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
-    }
-}
-
-struct TrackedScrollView<Content: View>: View {
-    @Binding var offset: CGFloat
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        ScrollView(.vertical) {
-            content
-                .background {
-                    GeometryReader { proxy in
-                        Color.clear.preference(
-                            key: ScrollOffsetKey.self,
-                            value: -proxy.frame(in: .named("page")).minY
-                        )
-                    }
-                }
-        }
-        .coordinateSpace(name: "page")
-        .onPreferenceChange(ScrollOffsetKey.self) { value in
-            offset = value
-        }
-    }
 }

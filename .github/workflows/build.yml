@@ -49,6 +49,21 @@ jobs:
             CODE_SIGN_STYLE=Manual \
             build
 
+      - name: ffmpeg einbetten
+        continue-on-error: true
+        run: |
+          APP=build/Build/Products/Release/Kino.app
+          curl -fL --retry 3 -o ffmpeg.zip "https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/ffmpeg.zip"
+          mkdir -p ffmpeg-bin
+          unzip -o ffmpeg.zip -d ffmpeg-bin
+          FF=$(find ffmpeg-bin -type f -name ffmpeg | head -1)
+          file "$FF"
+          cp "$FF" "$APP/Contents/Resources/ffmpeg"
+          chmod +x "$APP/Contents/Resources/ffmpeg"
+          codesign --force -s - "$APP/Contents/Resources/ffmpeg"
+          codesign --force --deep -s - "$APP"
+          "$APP/Contents/Resources/ffmpeg" -hide_banner -encoders | grep -E "h264_videotoolbox|libx264|aac " || true
+
       - name: DMG erstellen
         run: |
           mkdir -p dmg
