@@ -44,7 +44,7 @@ Neue Version veröffentlichen: neues Release mit höherer Versionsnummer anlegen
 
 ## Abspielen
 
-Kino spielt Videos mit einer eingebauten mpv-Abspiel-Technik (libmpv) ab: MP4, MKV, AVI, WebM, MPEG-2, M2TS und ISO-Dateien von Video-DVDs laufen direkt, ohne Umwandeln. Tonspuren und Untertitel lassen sich im Player umschalten. Bei ISOs wird der Hauptfilm (größter Titel) abgespielt; das DVD-Menü wird nicht angezeigt. Kopiergeschützte ISOs werden erkannt und nicht abgespielt.
+Kino spielt Videos mit einer eingebauten mpv-Abspiel-Technik (libmpv) ab: MP4, MKV, AVI, WebM, MPEG-2, M2TS und ISO-Dateien von Video-DVDs laufen direkt, ohne Umwandeln. Tonspuren und Untertitel lassen sich im Player umschalten. ISO-Dateien von Video-DVDs werden beim Import anhand der DVD-Inhaltsdateien (IFO) gelesen: Kino setzt den Hauptfilm in der richtigen Reihenfolge verlustfrei zu einer MKV-Datei zusammen (Bild und alle Tonspuren werden nur kopiert, nicht neu kodiert). Ist der längste Titel kürzer als 30 Minuten, etwa bei selbst gebrannten DVDs, wird jeder Titel ab einer Minute ein eigener Eintrag. Das DVD-Menü wird nicht übernommen. Kopiergeschützte DVDs werden erkannt und nicht importiert. ISO-Dateien, die direkt im Mediathek-Ordner liegen, werden automatisch so umgewandelt und danach in den Papierkorb gelegt.
 
 Tastatur im Player: Leertaste (Pause), ←/→ (10 Sekunden), ↑/↓ (Lautstärke), F (Vollbild).
 
@@ -62,7 +62,7 @@ xcodegen generate
 open Kino.xcodeproj
 ```
 
-Der GitHub-Build bündelt libmpv und ffmpeg mit allen Abhängigkeiten in die App und prüft vor jeder Veröffentlichung, ob eine MKV-Testdatei und eine Test-DVD als ISO abgespielt werden können.
+Der GitHub-Build bündelt libmpv und ffmpeg mit allen Abhängigkeiten in die App und prüft vor jeder Veröffentlichung, ob eine MKV-Testdatei abspielbar ist und ob aus einer erzeugten Test-DVD (ISO) alle Titel mit korrekter Laufzeit übernommen und abgespielt werden können.
 
 ## Geplant
 

@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main, engine]
+    branches: [main]
     paths-ignore:
       - "**.md"
   release:
@@ -77,17 +77,6 @@ jobs:
           fi
           codesign --force --deep -s - "$APP"
           du -sh "$APP"
-
-      - name: Diagnose
-        run: |
-          APP=build/Build/Products/Release/Kino.app
-          ls "$APP/Contents/Frameworks" | tr '\n' ' '
-          echo
-          brew deps mpv | tr '\n' ' '
-          echo
-          brew deps ffmpeg | tr '\n' ' '
-          echo
-          ls "$APP/Contents/Frameworks" | grep -i dvd || echo "keine DVD-Bibliotheken"
 
       - name: Selbsttest
         run: |
