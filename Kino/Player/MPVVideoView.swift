@@ -222,9 +222,13 @@ enum RenderSelfTest {
 
         let deadline = Date().addingTimeInterval(20)
         var pixels = [UInt8](repeating: 0, count: Int(width * height * 4))
+        var frames = 0
+        var lastCode: Int32 = 0
+        print("Bildtest: Framebuffer-Status \(glCheckFramebufferStatus(GLenum(GL_FRAMEBUFFER))), Renderer \(String(cString: glGetString(GLenum(GL_RENDERER))))")
         while Date() < deadline {
             if controller.renderUpdateFlags() & UInt64(MPV_RENDER_UPDATE_FRAME.rawValue) != 0 {
-                controller.render(fbo: Int32(framebuffer), width: width, height: height)
+                frames += 1
+                lastCode = controller.render(fbo: Int32(framebuffer), width: width, height: height)
                 glFinish()
                 glReadPixels(0, 0, width, height, GLenum(GL_RGBA), GLenum(GL_UNSIGNED_BYTE), &pixels)
                 let colored = stride(from: 0, to: pixels.count, by: 4).filter { pixels[$0] > 40 || pixels[$0 + 1] > 40 || pixels[$0 + 2] > 40 }.count
@@ -235,7 +239,8 @@ enum RenderSelfTest {
             }
             Thread.sleep(forTimeInterval: 0.02)
         }
-        print("Bildtest: kein Bild innerhalb von 20 Sekunden")
+        let sample = Array(pixels.prefix(16))
+        print("Bildtest: kein Bild innerhalb von 20 Sekunden, Frames \(frames), letzter Code \(lastCode), Pixel \(sample), Zeit \(controller.string("time-pos") ?? "-"), Video \(controller.string("video-codec") ?? "-")")
         return false
     }
 }

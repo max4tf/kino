@@ -83,7 +83,7 @@ jobs:
           APP=build/Build/Products/Release/Kino.app
           "$APP/Contents/Resources/ffmpeg" -hide_banner -loglevel error -f lavfi -i testsrc=duration=3:size=320x240:rate=25 -f lavfi -i sine=duration=3 -c:v mpeg2video -c:a ac3 -y "$RUNNER_TEMP/test.mkv"
           "$APP/Contents/MacOS/Kino" --selftest "$RUNNER_TEMP/test.mkv"
-          "$APP/Contents/MacOS/Kino" --selftest-render "$RUNNER_TEMP/test.mkv"
+          "$APP/Contents/MacOS/Kino" --selftest-render "$RUNNER_TEMP/test.mkv" || { grep -iE "error|fail|warn|gpu|opengl|libmpv|vo/|hwdec" ~/Library/Logs/Kino/player.log | tail -60; exit 1; }
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist"
 
       - name: ISO-Selbsttest

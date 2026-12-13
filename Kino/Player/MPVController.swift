@@ -128,21 +128,22 @@ final class MPVController: @unchecked Sendable {
         mpv_render_context_set_update_callback(renderContext, callback, context)
     }
 
-    func render(fbo: Int32, width: Int32, height: Int32) {
-        guard let renderContext else { return }
+    @discardableResult
+    func render(fbo: Int32, width: Int32, height: Int32) -> Int32 {
+        guard let renderContext else { return -999 }
         var target = mpv_opengl_fbo()
         target.fbo = fbo
         target.w = width
         target.h = height
         var flip: Int32 = 1
-        withUnsafeMutablePointer(to: &target) { targetPointer in
+        return withUnsafeMutablePointer(to: &target) { targetPointer in
             withUnsafeMutablePointer(to: &flip) { flipPointer in
                 var params = [
                     mpv_render_param(type: MPV_RENDER_PARAM_OPENGL_FBO, data: UnsafeMutableRawPointer(targetPointer)),
                     mpv_render_param(type: MPV_RENDER_PARAM_FLIP_Y, data: UnsafeMutableRawPointer(flipPointer)),
                     mpv_render_param()
                 ]
-                _ = mpv_render_context_render(renderContext, &params)
+                return mpv_render_context_render(renderContext, &params)
             }
         }
     }
