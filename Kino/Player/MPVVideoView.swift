@@ -9,6 +9,7 @@ final class MPVLayer: CAOpenGLLayer {
     nonisolated(unsafe) static var coloredCount = 0
     nonisolated(unsafe) static var canDrawCount = 0
     nonisolated(unsafe) static var updateCount = 0
+    nonisolated(unsafe) static var events: [String] = []
 
     let controller: MPVController
     private let renderQueue = DispatchQueue(label: "de.elou.kino.mpv.render")
@@ -95,7 +96,9 @@ final class MPVLayer: CAOpenGLLayer {
         stateLock.unlock()
         var hasFrame = false
         if ready {
-            hasFrame = controller.renderUpdateFlags() & UInt64(MPV_RENDER_UPDATE_FRAME.rawValue) != 0
+            let flags = controller.renderUpdateFlags()
+            hasFrame = flags & UInt64(MPV_RENDER_UPDATE_FRAME.rawValue) != 0
+            if Self.diagnose { Self.events.append("canDraw flags=\(flags) force=\(force)") }
         }
         return force || hasFrame
     }
@@ -118,7 +121,8 @@ final class MPVLayer: CAOpenGLLayer {
             glClearColor(0, 0, 0, 1)
             glClear(GLbitfield(GL_COLOR_BUFFER_BIT))
         } else {
-            controller.render(fbo: framebuffer, width: viewport[2], height: viewport[3])
+            let code = controller.render(fbo: framebuffer, width: viewport[2], height: viewport[3])
+            if Self.diagnose { Self.events.append("draw fbo=\(framebuffer) size=\(viewport[2])x\(viewport[3]) code=\(code) error=\(glGetError())") }
         }
         if Self.diagnose {
             Self.drawCount += 1
@@ -133,7 +137,10 @@ final class MPVLayer: CAOpenGLLayer {
     }
 
     func markFrameReady() {
-        if Self.diagnose { Self.updateCount += 1 }
+        if Self.diagnose {
+            Self.updateCount += 1
+            Self.events.append("update")
+        }
         stateLock.lock()
         frameReady = true
         stateLock.unlock()
@@ -308,6 +315,7 @@ enum WindowSelfTest {
             RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         }
         print("Fenstertest: \(MPVLayer.updateCount) neue Bilder gemeldet, \(MPVLayer.canDrawCount) Abfragen, sichtbar \(window.isVisible), Bildschirm \(window.screen?.frame.debugDescription ?? "keiner")")
+        print("Fenstertest: Ablauf \(MPVLayer.events.prefix(20).joined(separator: " | "))")
         print("Fenstertest: \(MPVLayer.drawCount) Zeichenvorgänge, \(MPVLayer.coloredCount) mit Bild, Render-Kontext \(controller.renderContext != nil), Fehler \(controller.renderError ?? "-")")
         let success = MPVLayer.coloredCount > 5
         view.videoLayer.teardown()
