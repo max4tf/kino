@@ -13,17 +13,7 @@ Eigene Filmbibliothek für den Mac, Dark Mode. SwiftUI, SwiftData, AVKit, ffmpeg
 
 Die Videos liegen in `~/Movies/Kino/`. Neue Dateien kommen per Drag & Drop ins Fenster, über ⌘O oder du legst sie direkt in den Ordner und klickst auf „Aktualisieren“.
 
-## Einrichten
-
-```bash
-brew install xcodegen ffmpeg
-xcodegen generate
-open Kino.xcodeproj
-```
-
-In Xcode oben das Ziel „My Mac“ wählen und ⌘R drücken.
-
-`Kino.xcodeproj` wird aus `project.yml` erzeugt und gehört nicht ins Repo. Neue Swift-Dateien anlegen, dann `xcodegen generate` erneut ausführen.
+`Kino.xcodeproj` wird aus `project.yml` erzeugt und gehört nicht ins Repo.
 
 ## GitLab
 
@@ -52,13 +42,29 @@ Voraussetzung: Die App liegt im Ordner „Programme“ (bzw. einem Ordner mit Sc
 
 Neue Version veröffentlichen: neues Release mit höherer Versionsnummer anlegen, z. B. `v0.1.1`.
 
+## Abspielen
+
+Kino spielt Videos mit einer eingebauten mpv-Abspiel-Technik (libmpv) ab: MP4, MKV, AVI, WebM, MPEG-2, M2TS und ISO-Dateien von Video-DVDs laufen direkt, ohne Umwandeln. Tonspuren und Untertitel lassen sich im Player umschalten. Bei ISOs wird der Hauptfilm (größter Titel) abgespielt; das DVD-Menü wird nicht angezeigt. Kopiergeschützte ISOs werden erkannt und nicht abgespielt.
+
+Tastatur im Player: Leertaste (Pause), ←/→ (10 Sekunden), ↑/↓ (Lautstärke), F (Vollbild).
+
 ## Importieren
 
-„Importieren“ (⌘O) oder Dateien ins Fenster ziehen. MP4, M4V und MOV werden direkt kopiert. MKV und andere Formate (AVI, WebM, M2TS, MPG …) wandelt Kino mit ffmpeg in MP4 um: H.264/HEVC wird ohne Qualitätsverlust übernommen, alles andere neu kodiert, Ton als AAC. ISO-Dateien von Video-DVDs bindet Kino im Hintergrund ein, wandelt jeden Titel ab ca. 50 MB in ein eigenes MP4 um und hängt die ISO danach wieder aus. Kopiergeschützte ISOs werden erkannt und abgelehnt. Fortschritt und Restzeit stehen unten rechts.
+„Importieren“ (⌘O) oder Dateien ins Fenster ziehen. Dateien werden unverändert nach `~/Movies/Kino/` kopiert; Laufzeit und Vorschaubild ermittelt Kino mit dem eingebauten ffmpeg.
 
-ffmpeg steckt in der App (Apple Silicon). Auf Intel-Macs wird ein über Homebrew installiertes ffmpeg genutzt.
+## Selbst bauen
+
+Nur Apple Silicon, macOS 15 oder neuer.
+
+```bash
+brew install xcodegen mpv
+xcodegen generate
+open Kino.xcodeproj
+```
+
+Der GitHub-Build bündelt libmpv und ffmpeg mit allen Abhängigkeiten in die App und prüft vor jeder Veröffentlichung, ob eine MKV-Testdatei und eine Test-DVD als ISO abgespielt werden können.
 
 ## Geplant
 
-- Version 2: DVD-Import (Laufwerk erkennen, mit ffmpeg in MP4 umwandeln, Fortschritt anzeigen). Nur DVDs ohne Kopierschutz.
-- Version 3: Cover und Beschreibungen über die TMDB-API
+- Cover und Beschreibungen über die TMDB-API
+- DVD-Menüs bei ISO-Dateien
