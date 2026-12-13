@@ -14,6 +14,7 @@ final class MPVLayer: CAOpenGLLayer {
         isAsynchronous = false
         needsDisplayOnBoundsChange = true
         backgroundColor = NSColor.black.cgColor
+        autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
     }
 
     override init(layer: Any) {
@@ -100,6 +101,11 @@ final class MPVLayer: CAOpenGLLayer {
         glFlush()
     }
 
+    override func display() {
+        super.display()
+        CATransaction.flush()
+    }
+
     func requestRender() {
         renderQueue.async { [weak self] in
             self?.display()
@@ -128,6 +134,7 @@ final class MPVVideoView: NSView {
         super.init(frame: .zero)
         layer = videoLayer
         wantsLayer = true
+        layerContentsRedrawPolicy = .duringViewResize
         videoLayer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
     }
 
@@ -138,6 +145,17 @@ final class MPVVideoView: NSView {
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         videoLayer.contentsScale = window?.backingScaleFactor ?? 2
+        videoLayer.setNeedsDisplay()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        videoLayer.contentsScale = window?.backingScaleFactor ?? 2
+        videoLayer.setNeedsDisplay()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
         videoLayer.setNeedsDisplay()
     }
 

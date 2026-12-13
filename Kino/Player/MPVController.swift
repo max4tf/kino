@@ -42,6 +42,11 @@ final class MPVController: @unchecked Sendable {
         for (name, value) in options {
             mpv_set_option_string(handle, name, value)
         }
+        if let logs = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("Logs/Kino", isDirectory: true) {
+            try? FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+            mpv_set_option_string(handle, "log-file", logs.appendingPathComponent("player.log").path)
+        }
 
         guard mpv_initialize(handle) >= 0 else {
             mpv_terminate_destroy(handle)
