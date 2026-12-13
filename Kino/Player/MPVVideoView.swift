@@ -7,6 +7,8 @@ final class MPVLayer: CAOpenGLLayer {
     nonisolated(unsafe) static var diagnose = false
     nonisolated(unsafe) static var drawCount = 0
     nonisolated(unsafe) static var coloredCount = 0
+    nonisolated(unsafe) static var canDrawCount = 0
+    nonisolated(unsafe) static var updateCount = 0
 
     let controller: MPVController
     private let renderQueue = DispatchQueue(label: "de.elou.kino.mpv.render")
@@ -85,6 +87,7 @@ final class MPVLayer: CAOpenGLLayer {
         forLayerTime t: CFTimeInterval,
         displayTime ts: UnsafePointer<CVTimeStamp>?
     ) -> Bool {
+        if Self.diagnose { Self.canDrawCount += 1 }
         stateLock.lock()
         let force = forceRedraw
         let ready = frameReady
@@ -128,6 +131,7 @@ final class MPVLayer: CAOpenGLLayer {
     }
 
     func markFrameReady() {
+        if Self.diagnose { Self.updateCount += 1 }
         stateLock.lock()
         frameReady = true
         stateLock.unlock()
@@ -279,6 +283,7 @@ enum WindowSelfTest {
     static func run(file: String) -> Bool {
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
+        app.finishLaunching()
         guard let controller = MPVController(audio: false) else {
             print("Fenstertest: mpv startet nicht")
             return false
@@ -300,6 +305,7 @@ enum WindowSelfTest {
         while Date() < end {
             RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         }
+        print("Fenstertest: \(MPVLayer.updateCount) neue Bilder gemeldet, \(MPVLayer.canDrawCount) Abfragen, sichtbar \(window.isVisible), Bildschirm \(window.screen?.frame.debugDescription ?? "keiner")")
         print("Fenstertest: \(MPVLayer.drawCount) Zeichenvorgänge, \(MPVLayer.coloredCount) mit Bild, Render-Kontext \(controller.renderContext != nil), Fehler \(controller.renderError ?? "-")")
         let success = MPVLayer.coloredCount > 5
         view.videoLayer.teardown()
