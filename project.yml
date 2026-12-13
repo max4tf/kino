@@ -15,6 +15,7 @@ targets:
     platform: macOS
     sources:
       - Kino
+    scheme: {}
     info:
       path: Kino/Info.plist
       properties:
@@ -23,6 +24,6 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.elou.kino
-        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "-"
         ENABLE_HARDENED_RUNTIME: NO

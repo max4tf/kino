@@ -38,6 +38,19 @@ git push -u origin main
 
 Videodateien sind in `.gitignore` ausgeschlossen.
 
+## App weitergeben
+
+Bei jedem Push auf `main` baut GitHub Actions die App und legt `Kino.dmg` als Artefakt am Build ab (Tab „Actions“).
+
+Ein Release mit Download-Link erstellst du so:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Die DMG erscheint dann unter „Releases“. Die App ist nicht von Apple notarisiert: Beim ersten Start auf einem anderen Mac einmal in Systemeinstellungen → Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken.
+
 ## Geplant
 
 - Version 2: DVD-Import (Laufwerk erkennen, mit ffmpeg in MP4 umwandeln, Fortschritt anzeigen). Nur DVDs ohne Kopierschutz.
