@@ -23,7 +23,7 @@ jobs:
         run: sudo xcode-select -s /Applications/Xcode_16.4.app || true
 
       - name: Werkzeuge installieren
-        run: brew install xcodegen mpv dylibbundler
+        run: brew install xcodegen mpv dylibbundler dvdauthor
 
       - name: Projekt erzeugen
         run: xcodegen generate
@@ -83,6 +83,18 @@ jobs:
           APP=build/Build/Products/Release/Kino.app
           "$APP/Contents/Resources/ffmpeg" -hide_banner -loglevel error -f lavfi -i testsrc=duration=3:size=320x240:rate=25 -f lavfi -i sine=duration=3 -c:v mpeg2video -c:a ac3 -y "$RUNNER_TEMP/test.mkv"
           "$APP/Contents/MacOS/Kino" --selftest "$RUNNER_TEMP/test.mkv"
+
+      - name: ISO-Selbsttest
+        run: |
+          APP=build/Build/Products/Release/Kino.app
+          cd "$RUNNER_TEMP"
+          "$GITHUB_WORKSPACE/$APP/Contents/Resources/ffmpeg" -hide_banner -loglevel error -f lavfi -i testsrc=duration=60:size=720x576:rate=25 -f lavfi -i sine=duration=60 -target pal-dvd -y test-dvd.mpg
+          export VIDEO_FORMAT=PAL
+          dvdauthor -o dvd -t test-dvd.mpg
+          dvdauthor -o dvd -T
+          hdiutil makehybrid -udf -udf-volume-name KINO_TEST -o test.iso dvd
+          ls -la dvd/VIDEO_TS test.iso
+          "$GITHUB_WORKSPACE/$APP/Contents/MacOS/Kino" --selftest-iso "$RUNNER_TEMP/test.iso"
 
       - name: DMG erstellen
         run: |
