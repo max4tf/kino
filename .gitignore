@@ -1,0 +1,12 @@
+.DS_Store
+build/
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+*.mp4
+*.m4v
+*.mov
+*.mkv
+*.vob
+*.iso

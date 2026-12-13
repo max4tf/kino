@@ -1,0 +1,28 @@
+name: Kino
+options:
+  bundleIdPrefix: de.elou
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Kino:
+    type: application
+    platform: macOS
+    sources:
+      - Kino
+    info:
+      path: Kino/Info.plist
+      properties:
+        CFBundleDisplayName: Kino
+        LSApplicationCategoryType: public.app-category.entertainment
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.elou.kino
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "-"
+        ENABLE_HARDENED_RUNTIME: NO
