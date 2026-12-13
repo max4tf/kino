@@ -28,6 +28,10 @@ struct KinoApp: App {
             let file = arguments.indices.contains(index + 1) ? arguments[index + 1] : ""
             exit(MPVController.selfTest(file: file) ? 0 : 1)
         }
+        if let index = arguments.firstIndex(of: "--selftest-render") {
+            let file = arguments.indices.contains(index + 1) ? arguments[index + 1] : ""
+            exit(RenderSelfTest.run(file: file) ? 0 : 1)
+        }
         if let index = arguments.firstIndex(of: "--selftest-iso") {
             let file = arguments.indices.contains(index + 1) ? arguments[index + 1] : ""
             exit(Self.isoSelfTest(URL(fileURLWithPath: file)) ? 0 : 1)

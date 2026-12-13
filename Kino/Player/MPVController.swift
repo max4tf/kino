@@ -11,14 +11,18 @@ enum MPVEvent {
 final class MPVController: @unchecked Sendable {
     let handle: OpaquePointer
     private(set) var renderContext: OpaquePointer?
+    private(set) var renderError: String?
     var onEvent: ((MPVEvent) -> Void)?
 
     private let eventQueue = DispatchQueue(label: "de.elou.kino.mpv.events")
     private var destroyed = false
 
-    init?() {
+    init?(audio: Bool = true) {
         guard let created = mpv_create() else { return nil }
         handle = created
+        if !audio {
+            mpv_set_option_string(handle, "ao", "null")
+        }
 
         let options: [(String, String)] = [
             ("vo", "libmpv"),
@@ -106,7 +110,10 @@ final class MPVController: @unchecked Sendable {
             ]
             return mpv_render_context_create(&context, handle, &params)
         }
-        guard result >= 0, let context else { return false }
+        guard result >= 0, let context else {
+            renderError = String(cString: mpv_error_string(result))
+            return false
+        }
         renderContext = context
         return true
     }
@@ -133,6 +140,11 @@ final class MPVController: @unchecked Sendable {
                 _ = mpv_render_context_render(renderContext, &params)
             }
         }
+    }
+
+    func renderUpdateFlags() -> UInt64 {
+        guard let renderContext else { return 0 }
+        return mpv_render_context_update(renderContext)
     }
 
     func freeRenderContext() {

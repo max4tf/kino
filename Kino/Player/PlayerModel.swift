@@ -113,6 +113,11 @@ final class PlayerModel {
             reloadTracks()
         case .fileLoaded:
             isLoading = false
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(3))
+                guard let self, let controller = self.controller, controller.renderContext == nil else { return }
+                self.fail("Die Bildausgabe konnte nicht gestartet werden (\(controller.renderError ?? "kein Grafikkontext")).")
+            }
             reloadTracks()
             if !didSeekToStart {
                 didSeekToStart = true

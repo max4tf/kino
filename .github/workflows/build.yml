@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, engine]
     paths-ignore:
       - "**.md"
   release:
@@ -34,7 +34,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == "release" ]]; then
             echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
           elif [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" ]]; then
-            echo "value=0.1.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+            echo "value=1.1.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
           else
             echo "value=0.0.0-dev" >> "$GITHUB_OUTPUT"
           fi
@@ -83,6 +83,8 @@ jobs:
           APP=build/Build/Products/Release/Kino.app
           "$APP/Contents/Resources/ffmpeg" -hide_banner -loglevel error -f lavfi -i testsrc=duration=3:size=320x240:rate=25 -f lavfi -i sine=duration=3 -c:v mpeg2video -c:a ac3 -y "$RUNNER_TEMP/test.mkv"
           "$APP/Contents/MacOS/Kino" --selftest "$RUNNER_TEMP/test.mkv"
+          "$APP/Contents/MacOS/Kino" --selftest-render "$RUNNER_TEMP/test.mkv"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist"
 
       - name: ISO-Selbsttest
         run: |

@@ -155,3 +155,69 @@ struct MPVSurface: NSViewRepresentable {
 
     func updateNSView(_ nsView: MPVVideoView, context: Context) {}
 }
+
+enum RenderSelfTest {
+    static func run(file: String) -> Bool {
+        let attributes: [CGLPixelFormatAttribute] = [
+            kCGLPFAOpenGLProfile,
+            CGLPixelFormatAttribute(kCGLOGLPVersion_3_2_Core.rawValue),
+            kCGLPFAAllowOfflineRenderers,
+            _CGLPixelFormatAttribute(rawValue: 0)
+        ]
+        var format: CGLPixelFormatObj?
+        var count: GLint = 0
+        guard CGLChoosePixelFormat(attributes, &format, &count) == kCGLNoError, let format else {
+            print("Bildtest: kein OpenGL-Pixelformat")
+            return false
+        }
+        var context: CGLContextObj?
+        guard CGLCreateContext(format, nil, &context) == kCGLNoError, let context else {
+            print("Bildtest: kein OpenGL-Kontext")
+            return false
+        }
+        CGLSetCurrentContext(context)
+
+        let width: GLsizei = 320
+        let height: GLsizei = 240
+        var framebuffer: GLuint = 0
+        var texture: GLuint = 0
+        glGenFramebuffers(1, &framebuffer)
+        glBindFramebuffer(GLenum(GL_FRAMEBUFFER), framebuffer)
+        glGenTextures(1, &texture)
+        glBindTexture(GLenum(GL_TEXTURE_2D), texture)
+        glTexImage2D(GLenum(GL_TEXTURE_2D), 0, GL_RGBA8, width, height, 0, GLenum(GL_RGBA), GLenum(GL_UNSIGNED_BYTE), nil)
+        glFramebufferTexture2D(GLenum(GL_FRAMEBUFFER), GLenum(GL_COLOR_ATTACHMENT0), GLenum(GL_TEXTURE_2D), texture, 0)
+
+        guard let controller = MPVController(audio: false) else {
+            print("Bildtest: mpv startet nicht")
+            return false
+        }
+        defer {
+            controller.freeRenderContext()
+            controller.destroy()
+        }
+        guard controller.createRenderContext() else {
+            print("Bildtest: Render-Kontext fehlgeschlagen: \(controller.renderError ?? "?")")
+            return false
+        }
+        controller.command(["loadfile", file, "replace"])
+
+        let deadline = Date().addingTimeInterval(20)
+        var pixels = [UInt8](repeating: 0, count: Int(width * height * 4))
+        while Date() < deadline {
+            if controller.renderUpdateFlags() & UInt64(MPV_RENDER_UPDATE_FRAME.rawValue) != 0 {
+                controller.render(fbo: Int32(framebuffer), width: width, height: height)
+                glFinish()
+                glReadPixels(0, 0, width, height, GLenum(GL_RGBA), GLenum(GL_UNSIGNED_BYTE), &pixels)
+                let colored = stride(from: 0, to: pixels.count, by: 4).filter { pixels[$0] > 40 || pixels[$0 + 1] > 40 || pixels[$0 + 2] > 40 }.count
+                if colored > Int(width * height) / 4 {
+                    print("Bildtest: Bild gerendert (\(colored) farbige Pixel)")
+                    return true
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        print("Bildtest: kein Bild innerhalb von 20 Sekunden")
+        return false
+    }
+}
