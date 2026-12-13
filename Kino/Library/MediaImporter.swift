@@ -19,6 +19,7 @@ struct ImportJob: Identifiable, Equatable {
     var state: State = .waiting
     var progress: Double = 0
     var remaining: Double?
+    var note: String?
 
     var name: String {
         source.deletingPathExtension().lastPathComponent
@@ -30,6 +31,26 @@ struct ImportJob: Identifiable, Equatable {
 
     var isOpen: Bool {
         state == .waiting || isRunning
+    }
+}
+
+final class LogBuffer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var data = Data()
+
+    func append(_ chunk: Data) {
+        lock.lock()
+        data.append(chunk)
+        if data.count > 16_384 {
+            data = Data(data.suffix(16_384))
+        }
+        lock.unlock()
+    }
+
+    var contents: Data {
+        lock.lock()
+        defer { lock.unlock() }
+        return data
     }
 }
 
@@ -162,13 +183,14 @@ final class MediaImporter {
         begin(job)
 
         let temporary = library.folder.appendingPathComponent(".import-\(job.id.uuidString).mp4")
-        let success = await transcode(input: job.source.path, jobID: job.id, ffmpeg: ffmpegURL, output: temporary, base: 0, scale: 1)
+        let result = await transcode(input: job.source.path, jobID: job.id, ffmpeg: ffmpegURL, output: temporary, base: 0, scale: 1)
         process = nil
 
         if finishIfCancelled(job, temporaries: [temporary]) { return }
-        guard success else {
+        guard result.success else {
             try? FileManager.default.removeItem(at: temporary)
-            update(job.id) { $0.state = .failed("Die Datei konnte nicht umgewandelt werden.") }
+            let detail = result.error.map { " (\($0))" } ?? ""
+            update(job.id) { $0.state = .failed("Die Datei konnte nicht umgewandelt werden\(detail).") }
             return
         }
 
@@ -221,29 +243,38 @@ final class MediaImporter {
 
         let firstParts = titles.map { $0.vobs[0] }
         let scrambled = await Task.detached(priority: .userInitiated) {
-            firstParts.contains { Self.isScrambled($0) }
+            firstParts.map { Self.isScrambled($0) }
         }.value
-        if scrambled {
+        if !scrambled.contains(false) {
             return "Diese ISO ist kopiergeschützt und kann nicht importiert werden."
         }
 
         let parsed = LibraryStore.parse(job.name)
-        let totalSize = Double(titles.reduce(Int64(0)) { $0 + $1.size })
+        let usable = titles.indices.filter { !scrambled[$0] }
+        let totalSize = Double(usable.reduce(Int64(0)) { $0 + titles[$1].size })
         var done: Double = 0
         var saved = 0
+        var problems: [String] = []
 
-        for (index, title) in titles.enumerated() {
-            let scale = totalSize > 0 ? Double(title.size) / totalSize : 1 / Double(titles.count)
+        for index in titles.indices {
+            let title = titles[index]
+            let label = "Video \(index + 1) (\(ByteCountFormatter.string(fromByteCount: title.size, countStyle: .file)))"
+            if scrambled[index] {
+                problems.append("\(label): kopiergeschützt")
+                continue
+            }
+            let scale = totalSize > 0 ? Double(title.size) / totalSize : 1 / Double(max(usable.count, 1))
             let temporary = library.folder.appendingPathComponent(".import-\(job.id.uuidString)-\(index).mp4")
             let input = "concat:" + title.vobs.map { $0.path }.joined(separator: "|")
-            let success = await transcode(input: input, jobID: job.id, ffmpeg: ffmpeg, output: temporary, base: done, scale: scale)
+            let result = await transcode(input: input, jobID: job.id, ffmpeg: ffmpeg, output: temporary, base: done, scale: scale)
             process = nil
 
             if finishIfCancelled(job, temporaries: [temporary]) { return nil }
             done += scale
 
-            guard success else {
+            guard result.success else {
                 try? FileManager.default.removeItem(at: temporary)
+                problems.append("\(label): \(result.error ?? "Umwandlung fehlgeschlagen")")
                 continue
             }
             let name = titles.count > 1 ? "\(parsed.title) \(index + 1)" : parsed.title
@@ -252,13 +283,19 @@ final class MediaImporter {
                 saved += 1
             } else {
                 try? FileManager.default.removeItem(at: temporary)
+                problems.append("\(label): konnte nicht gespeichert werden")
             }
         }
 
         guard saved > 0 else {
-            return "Die Videos auf der ISO konnten nicht umgewandelt werden."
+            return problems.isEmpty
+                ? "Die Videos auf der ISO konnten nicht umgewandelt werden."
+                : "Nichts importiert. " + problems.joined(separator: " · ")
         }
         complete(job)
+        if !problems.isEmpty {
+            update(job.id) { $0.note = "\(saved) von \(titles.count) Videos importiert. Übersprungen: " + problems.joined(separator: " · ") }
+        }
         return nil
     }
 
@@ -289,7 +326,7 @@ final class MediaImporter {
         return true
     }
 
-    private func transcode(input: String, jobID: UUID, ffmpeg: URL, output: URL, base: Double, scale: Double) async -> Bool {
+    private func transcode(input: String, jobID: UUID, ffmpeg: URL, output: URL, base: Double, scale: Double) async -> (success: Bool, error: String?) {
         let info = await Self.capture(ffmpeg, ["-hide_banner", "-nostdin", "-i", input])
         let duration = Self.parseDuration(info)
         let codec = Self.parseVideoCodec(info)
@@ -304,8 +341,9 @@ final class MediaImporter {
         videoOptions.append(filter + ["-c:v", "h264_videotoolbox", "-b:v", "4500k", "-profile:v", "high", "-pix_fmt", "yuv420p"])
         videoOptions.append(filter + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"])
 
+        var lastError: String?
         for video in videoOptions {
-            if cancelledJob == jobID { return false }
+            if cancelledJob == jobID { return (false, nil) }
             var arguments = [
                 "-hide_banner", "-nostdin", "-y",
                 "-fflags", "+genpts",
@@ -321,12 +359,14 @@ final class MediaImporter {
                 output.path
             ]
             let progress = ProgressScale(duration: duration, base: base, scale: scale)
-            if await run(ffmpeg, arguments: arguments, jobID: jobID, progress: progress) {
-                return true
+            let result = await run(ffmpeg, arguments: arguments, jobID: jobID, progress: progress)
+            if result.success {
+                return (true, nil)
             }
+            lastError = result.error ?? lastError
             try? FileManager.default.removeItem(at: output)
         }
-        return false
+        return (false, lastError)
     }
 
     private func report(_ seconds: Double, jobID: UUID, progress scale: ProgressScale) {
@@ -344,8 +384,9 @@ final class MediaImporter {
         }
     }
 
-    private func run(_ tool: URL, arguments: [String], jobID: UUID, progress: ProgressScale) async -> Bool {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+    private func run(_ tool: URL, arguments: [String], jobID: UUID, progress: ProgressScale) async -> (success: Bool, error: String?) {
+        await withCheckedContinuation { (continuation: CheckedContinuation<(success: Bool, error: String?), Never>) in
+            let log = LogBuffer()
             let process = Process()
             process.executableURL = tool
             process.arguments = arguments
@@ -355,9 +396,12 @@ final class MediaImporter {
             process.standardError = errorPipe
 
             errorPipe.fileHandleForReading.readabilityHandler = { handle in
-                if handle.availableData.isEmpty {
+                let chunk = handle.availableData
+                if chunk.isEmpty {
                     handle.readabilityHandler = nil
+                    return
                 }
+                log.append(chunk)
             }
             outputPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
                 let data = handle.availableData
@@ -373,13 +417,16 @@ final class MediaImporter {
             process.terminationHandler = { finished in
                 outputPipe.fileHandleForReading.readabilityHandler = nil
                 errorPipe.fileHandleForReading.readabilityHandler = nil
-                continuation.resume(returning: finished.terminationStatus == 0)
+                let rest = errorPipe.fileHandleForReading.readDataToEndOfFile()
+                log.append(rest)
+                let ok = finished.terminationStatus == 0
+                continuation.resume(returning: (ok, ok ? nil : Self.meaningfulLine(log.contents)))
             }
             do {
                 try process.run()
                 self.process = process
             } catch {
-                continuation.resume(returning: false)
+                continuation.resume(returning: (false, error.localizedDescription))
             }
         }
     }

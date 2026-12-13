@@ -49,10 +49,10 @@ struct ImportQueueView: View {
                     }
                     .padding(16)
                 }
-                .frame(maxHeight: 280)
+                .frame(maxHeight: 360)
                 .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(width: 360)
+            .frame(width: 400)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -107,7 +107,16 @@ struct ImportJobRow: View {
             Text(status)
                 .font(.system(size: 12))
                 .foregroundStyle(statusColor)
-                .lineLimit(2)
+                .lineLimit(3)
+                .textSelection(.enabled)
+
+            if let note = job.note {
+                Text(note)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.accent)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
         }
     }
 
