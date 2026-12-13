@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import SwiftData
 
 struct MovieEditor: View {
@@ -6,13 +7,17 @@ struct MovieEditor: View {
     var onDone: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
+    @Environment(LibraryStore.self) private var library
     @State private var yearText = ""
+    @State private var coverHovering = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text("Details bearbeiten")
                 .font(.system(size: 24, weight: .black))
 
+            HStack(alignment: .top, spacing: 20) {
+            coverSlot
             VStack(alignment: .leading, spacing: 14) {
                 field("Titel") {
                     TextField("Titel", text: $movie.title)
@@ -42,6 +47,7 @@ struct MovieEditor: View {
                     .labelsHidden()
                 }
             }
+            }
 
             HStack {
                 Spacer()
@@ -59,10 +65,99 @@ struct MovieEditor: View {
             }
         }
         .padding(32)
-        .frame(width: 520)
+        .frame(width: 640)
         .background(Theme.surface)
         .onAppear {
             yearText = movie.year.map { String($0) } ?? ""
+        }
+    }
+
+    private var coverSlot: some View {
+        VStack(spacing: 8) {
+            Button {
+                chooseCover()
+            } label: {
+                Color.clear
+                    .frame(width: 150, height: 225)
+                    .overlay {
+                        if movie.hasCover {
+                            ArtworkView(movie: movie, style: .poster)
+                        } else {
+                            VStack(spacing: 8) {
+                                Image(systemName: "photo.badge.plus")
+                                    .font(.system(size: 26))
+                                Text("Cover wählen")
+                                    .font(.system(size: 13, weight: .medium))
+                            }
+                            .foregroundStyle(Theme.textSecondary)
+                        }
+                    }
+                    .overlay {
+                        if coverHovering && movie.hasCover {
+                            ZStack {
+                                Color.black.opacity(0.45)
+                                Text("Ändern")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(.white)
+                            }
+                        }
+                    }
+                    .background(Theme.surfaceHigh)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.15), style: StrokeStyle(lineWidth: 1, dash: movie.hasCover ? [] : [4, 4]))
+                    )
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { coverHovering = $0 }
+            .onDrop(of: [.fileURL, .image], isTargeted: nil) { providers in
+                handleDrop(providers)
+                return true
+            }
+            .help("Cover auswählen oder Bild hierher ziehen")
+
+            if movie.hasCover {
+                Button("Cover entfernen") {
+                    library.removeCover(for: movie)
+                    try? context.save()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.textSecondary)
+            }
+        }
+    }
+
+    private func chooseCover() {
+        let panel = NSOpenPanel()
+        panel.title = "Cover auswählen"
+        panel.prompt = "Übernehmen"
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url, let image = NSImage(contentsOf: url) else { return }
+        if library.setCover(image, for: movie) {
+            try? context.save()
+        }
+    }
+
+    private func handleDrop(_ providers: [NSItemProvider]) {
+        guard let provider = providers.first else { return }
+        Task { @MainActor in
+            var image: NSImage?
+            if let url = await provider.loadFileURL() {
+                image = NSImage(contentsOf: url)
+            } else if provider.canLoadObject(ofClass: NSImage.self) {
+                image = await withCheckedContinuation { continuation in
+                    _ = provider.loadObject(ofClass: NSImage.self) { object, _ in
+                        continuation.resume(returning: object as? NSImage)
+                    }
+                }
+            }
+            if let image, library.setCover(image, for: movie) {
+                try? context.save()
+            }
         }
     }
 

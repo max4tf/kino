@@ -48,6 +48,36 @@ final class LibraryStore {
         thumbnailFolder.appendingPathComponent("\(movie.uid.uuidString).jpg")
     }
 
+    func coverURL(for movie: Movie) -> URL {
+        thumbnailFolder.appendingPathComponent("\(movie.uid.uuidString)-cover.jpg")
+    }
+
+    func cover(for movie: Movie) -> NSImage? {
+        guard movie.hasCover else { return nil }
+        let key = "\(movie.uid.uuidString)-cover-\(thumbnailVersion)" as NSString
+        if let image = cache.object(forKey: key) { return image }
+        guard let image = NSImage(contentsOf: coverURL(for: movie)) else { return nil }
+        cache.setObject(image, forKey: key)
+        return image
+    }
+
+    func setCover(_ image: NSImage, for movie: Movie) -> Bool {
+        guard let tiff = image.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiff),
+              let data = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.88]),
+              (try? data.write(to: coverURL(for: movie))) != nil
+        else { return false }
+        movie.hasCover = true
+        thumbnailVersion += 1
+        return true
+    }
+
+    func removeCover(for movie: Movie) {
+        try? FileManager.default.removeItem(at: coverURL(for: movie))
+        movie.hasCover = false
+        thumbnailVersion += 1
+    }
+
     func thumbnail(for movie: Movie) -> NSImage? {
         let key = "\(movie.uid.uuidString)-\(thumbnailVersion)" as NSString
         if let image = cache.object(forKey: key) { return image }
@@ -128,6 +158,7 @@ final class LibraryStore {
     func moveToTrash(_ movie: Movie, context: ModelContext) {
         try? FileManager.default.trashItem(at: fileURL(for: movie), resultingItemURL: nil)
         try? FileManager.default.removeItem(at: thumbnailURL(for: movie))
+        try? FileManager.default.removeItem(at: coverURL(for: movie))
         context.delete(movie)
         try? context.save()
     }

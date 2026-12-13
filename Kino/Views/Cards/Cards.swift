@@ -1,15 +1,30 @@
 import SwiftUI
 
 struct ArtworkView: View {
+    enum Style {
+        case poster
+        case landscape
+    }
+
     let movie: Movie
+    var style: Style = .landscape
     @Environment(LibraryStore.self) private var library
+
+    private var image: NSImage? {
+        switch style {
+        case .poster:
+            return library.cover(for: movie) ?? (movie.hasThumbnail ? library.thumbnail(for: movie) : nil)
+        case .landscape:
+            return (movie.hasThumbnail ? library.thumbnail(for: movie) : nil) ?? library.cover(for: movie)
+        }
+    }
 
     var body: some View {
         let palette = Theme.palette(for: movie.title)
         GeometryReader { geometry in
             ZStack(alignment: .topLeading) {
                 palette.background
-                if movie.hasThumbnail, let image = library.thumbnail(for: movie) {
+                if let image {
                     Image(nsImage: image)
                         .resizable()
                         .scaledToFill()
@@ -49,9 +64,9 @@ struct PosterCard: View {
     var body: some View {
         Color.clear
             .aspectRatio(2 / 3, contentMode: .fit)
-            .overlay { ArtworkView(movie: movie) }
+            .overlay { ArtworkView(movie: movie, style: .poster) }
             .overlay {
-                if movie.hasThumbnail {
+                if movie.hasThumbnail && !movie.hasCover {
                     LinearGradient(
                         stops: [
                             .init(color: .clear, location: 0.5),
@@ -71,6 +86,7 @@ struct PosterCard: View {
                 }
             }
             .overlay(alignment: .bottomLeading) {
+                if !movie.hasCover {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(movie.title)
                         .font(.system(size: 15, weight: .heavy))
@@ -84,6 +100,7 @@ struct PosterCard: View {
                     }
                 }
                 .padding(12)
+                }
             }
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .scaleEffect(hovering ? 1.03 : 1)

@@ -35,6 +35,7 @@ final class Movie {
     var position: Double
     var lastPlayedAt: Date?
     var hasThumbnail: Bool
+    var hasCover: Bool = false
 
     init(fileName: String, title: String, year: Int?) {
         self.uid = UUID()
