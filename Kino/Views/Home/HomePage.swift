@@ -143,7 +143,7 @@ struct EmptyLibraryView: View {
                 .font(.system(size: 32, weight: .heavy))
                 .tracking(-0.64)
                 .foregroundStyle(Theme.text)
-            Text("Importier Videodateien wie MKV oder MP4 oder zieh sie in dieses Fenster.")
+            Text("Importier Videodateien wie MKV, MP4 oder ISO oder zieh sie in dieses Fenster.")
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)

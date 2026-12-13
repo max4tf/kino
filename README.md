@@ -54,7 +54,7 @@ Neue Version veröffentlichen: neues Release mit höherer Versionsnummer anlegen
 
 ## Importieren
 
-„Importieren“ (⌘O) oder Dateien ins Fenster ziehen. MP4, M4V und MOV werden direkt kopiert. MKV und andere Formate (AVI, WebM, M2TS, MPG …) wandelt Kino mit ffmpeg in MP4 um: H.264/HEVC wird ohne Qualitätsverlust übernommen, alles andere neu kodiert, Ton als AAC. Fortschritt und Restzeit stehen unten rechts.
+„Importieren“ (⌘O) oder Dateien ins Fenster ziehen. MP4, M4V und MOV werden direkt kopiert. MKV und andere Formate (AVI, WebM, M2TS, MPG …) wandelt Kino mit ffmpeg in MP4 um: H.264/HEVC wird ohne Qualitätsverlust übernommen, alles andere neu kodiert, Ton als AAC. ISO-Dateien von Video-DVDs bindet Kino im Hintergrund ein, wandelt jeden Titel ab ca. 50 MB in ein eigenes MP4 um und hängt die ISO danach wieder aus. Kopiergeschützte ISOs werden erkannt und abgelehnt. Fortschritt und Restzeit stehen unten rechts.
 
 ffmpeg steckt in der App (Apple Silicon). Auf Intel-Macs wird ein über Homebrew installiertes ffmpeg genutzt.
 

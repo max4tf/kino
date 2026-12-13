@@ -112,7 +112,7 @@ struct DropOverlay: View {
                     .font(.system(size: 40, weight: .semibold))
                 Text("Loslassen, um Filme hinzuzufügen")
                     .font(.system(size: 22, weight: .bold))
-                Text("MKV, MP4, MOV und weitere Videoformate")
+                Text("MKV, MP4, MOV, ISO und weitere Videoformate")
                     .foregroundStyle(Theme.textSecondary)
             }
             .foregroundStyle(Theme.text)
