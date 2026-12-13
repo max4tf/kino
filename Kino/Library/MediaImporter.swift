@@ -189,26 +189,22 @@ final class MediaImporter {
         }
         begin(job)
 
-        let hdiutil = URL(fileURLWithPath: "/usr/bin/hdiutil")
-        let mount = FileManager.default.temporaryDirectory
-            .appendingPathComponent("kino-iso-\(job.id.uuidString)", isDirectory: true)
-        try? FileManager.default.createDirectory(at: mount, withIntermediateDirectories: true)
-
-        let mounted = await Self.runTool(hdiutil, [
-            "attach", job.source.path,
-            "-readonly", "-nobrowse", "-noverify", "-noautoopen",
-            "-mountpoint", mount.path
-        ])
-        guard mounted else {
-            try? FileManager.default.removeItem(at: mount)
-            update(job.id) { $0.state = .failed("Die ISO-Datei konnte nicht geöffnet werden.") }
+        let attachment = await Self.attachImage(job.source)
+        guard let mountPoints = attachment.mountPoints, !mountPoints.isEmpty else {
+            let detail = attachment.error.map { " (\($0))" } ?? ""
+            update(job.id) { $0.state = .failed("Die ISO-Datei konnte nicht geöffnet werden\(detail).") }
             return
         }
 
-        let failure = await convertTitles(of: job, mountedAt: mount, ffmpeg: ffmpegURL, library: library)
+        var failure: String? = "In der ISO wurde keine Video-DVD gefunden."
+        for mount in mountPoints {
+            let hasVideo = await Task.detached { !Self.titleSets(in: mount).isEmpty }.value
+            guard hasVideo else { continue }
+            failure = await convertTitles(of: job, mountedAt: mount, ffmpeg: ffmpegURL, library: library)
+            break
+        }
 
-        _ = await Self.runTool(hdiutil, ["detach", mount.path, "-force"])
-        try? FileManager.default.removeItem(at: mount)
+        await Self.detach(attachment.devices, mountPoints: mountPoints)
 
         if let failure {
             update(job.id) { $0.state = .failed(failure) }
@@ -384,6 +380,69 @@ final class MediaImporter {
                 self.process = process
             } catch {
                 continuation.resume(returning: false)
+            }
+        }
+    }
+
+    nonisolated static func attachImage(_ url: URL) async -> (mountPoints: [URL]?, devices: [String], error: String?) {
+        let hdiutil = URL(fileURLWithPath: "/usr/bin/hdiutil")
+        let base = ["attach", url.path, "-readonly", "-nobrowse", "-noverify", "-noautoopen", "-plist"]
+        var lastError: String?
+        for extra in [[], ["-imagekey", "diskimage-class=CRawDiskImage"]] {
+            let result = await runCapturing(hdiutil, base + extra)
+            if result.status == 0,
+               let plist = try? PropertyListSerialization.propertyList(from: result.output, format: nil) as? [String: Any],
+               let entities = plist["system-entities"] as? [[String: Any]] {
+                let mounts = entities.compactMap { $0["mount-point"] as? String }.map { URL(fileURLWithPath: $0, isDirectory: true) }
+                let devices = entities.compactMap { $0["dev-entry"] as? String }
+                if !mounts.isEmpty {
+                    return (mounts, devices, nil)
+                }
+                if let device = devices.first {
+                    _ = await runTool(hdiutil, ["detach", device, "-force"])
+                }
+                lastError = "kein lesbares Dateisystem"
+            } else {
+                let message = String(decoding: result.error, as: UTF8.self)
+                    .split(separator: "\n")
+                    .map { $0.trimmingCharacters(in: .whitespaces) }
+                    .first { !$0.isEmpty }
+                lastError = message.map { String($0) } ?? lastError
+            }
+        }
+        return (nil, [], lastError)
+    }
+
+    nonisolated static func detach(_ devices: [String], mountPoints: [URL]) async {
+        let hdiutil = URL(fileURLWithPath: "/usr/bin/hdiutil")
+        if let device = devices.sorted(by: { $0.count < $1.count }).first {
+            if await runTool(hdiutil, ["detach", device, "-force"]) { return }
+        }
+        for mount in mountPoints {
+            _ = await runTool(hdiutil, ["detach", mount.path, "-force"])
+        }
+    }
+
+    nonisolated static func runCapturing(_ tool: URL, _ arguments: [String]) async -> (status: Int32, output: Data, error: Data) {
+        await withCheckedContinuation { (continuation: CheckedContinuation<(status: Int32, output: Data, error: Data), Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let process = Process()
+                process.executableURL = tool
+                process.arguments = arguments
+                let outputPipe = Pipe()
+                let errorPipe = Pipe()
+                process.standardOutput = outputPipe
+                process.standardError = errorPipe
+                do {
+                    try process.run()
+                } catch {
+                    continuation.resume(returning: (-1, Data(), Data(error.localizedDescription.utf8)))
+                    return
+                }
+                let output = outputPipe.fileHandleForReading.readDataToEndOfFile()
+                let errorOutput = errorPipe.fileHandleForReading.readDataToEndOfFile()
+                process.waitUntilExit()
+                continuation.resume(returning: (process.terminationStatus, output, errorOutput))
             }
         }
     }
