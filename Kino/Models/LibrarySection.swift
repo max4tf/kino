@@ -3,26 +3,33 @@ import Foundation
 enum LibrarySection: String, CaseIterable, Identifiable, Hashable {
     case home
     case films
-    case recent
     case homeVideos
+    case recent
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .home: "Startseite"
+        case .home: "Start"
         case .films: "Filme"
-        case .recent: "Zuletzt hinzugefügt"
         case .homeVideos: "Heimvideos"
+        case .recent: "Neu hinzugefügt"
         }
     }
+}
 
-    var icon: String {
+enum LibrarySort: String, CaseIterable, Identifiable {
+    case recent
+    case title
+    case year
+
+    var id: String { rawValue }
+
+    var label: String {
         switch self {
-        case .home: "house"
-        case .films: "film"
-        case .recent: "clock"
-        case .homeVideos: "video"
+        case .recent: "Neueste zuerst"
+        case .title: "Titel A–Z"
+        case .year: "Erscheinungsjahr"
         }
     }
 }

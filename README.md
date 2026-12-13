@@ -1,6 +1,6 @@
 # Kino
 
-Eigene Filmbibliothek für den Mac im Apple-TV-Look. SwiftUI, SwiftData, AVKit.
+Eigene Filmbibliothek für den Mac im Streaming-Look (Dark Mode, responsiv). SwiftUI, SwiftData, AVKit.
 
 ## Version 1
 

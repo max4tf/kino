@@ -19,6 +19,7 @@ struct UpdateBanner: View {
                     updater.installAndRelaunch()
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(Theme.accent)
                 .controlSize(.small)
             }
         default:

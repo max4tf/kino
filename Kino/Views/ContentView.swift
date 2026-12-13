@@ -6,37 +6,30 @@ struct ContentView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(UpdateChecker.self) private var updater
     @Environment(\.modelContext) private var context
-    @State private var section: LibrarySection? = .home
+    @State private var section: LibrarySection = .home
     @State private var search = ""
+    @State private var scrollOffset: CGFloat = 0
     @State private var isDropTargeted = false
 
     var body: some View {
-        NavigationSplitView {
-            Sidebar(selection: $section)
-                .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 280)
-        } detail: {
-            detail
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Theme.background)
-        }
-        .searchable(text: $search, placement: .toolbar, prompt: "Filme durchsuchen")
-        .toolbar {
-            ToolbarItemGroup {
-                if library.isScanning {
-                    ProgressView().controlSize(.small)
-                }
-                Button {
-                    Task { await library.scan(context: context) }
-                } label: {
-                    Label("Aktualisieren", systemImage: "arrow.clockwise")
-                }
-                Button {
-                    addFiles()
-                } label: {
-                    Label("Filme hinzufügen", systemImage: "plus")
-                }
+        GeometryReader { geometry in
+            ZStack(alignment: .top) {
+                Theme.background
+
+                page
+
+                TopBar(
+                    section: $section,
+                    search: $search,
+                    solid: scrollOffset > 24,
+                    onAdd: addFiles,
+                    onRefresh: refresh
+                )
             }
+            .environment(\.layout, LayoutMetrics(width: geometry.size.width))
         }
+        .ignoresSafeArea()
+        .background(WindowConfigurator())
         .onDrop(of: [UTType.fileURL], isTargeted: $isDropTargeted) { providers in
             handleDrop(providers)
             return true
@@ -67,6 +60,9 @@ struct ContentView: View {
         .task {
             await updater.checkOnLaunch()
         }
+        .onChange(of: section) { _, _ in
+            scrollOffset = 0
+        }
         .onChange(of: library.requestImport) { _, requested in
             guard requested else { return }
             library.requestImport = false
@@ -75,17 +71,21 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private var detail: some View {
+    private var page: some View {
         if !search.isEmpty {
-            MovieGridView(section: nil, search: search)
+            LibraryGridPage(section: nil, search: search, offset: $scrollOffset)
+                .id("search")
+        } else if section == .home {
+            HomePage(offset: $scrollOffset)
+                .id(LibrarySection.home)
         } else {
-            switch section ?? .home {
-            case .home:
-                HomeView()
-            case let other:
-                MovieGridView(section: other, search: "")
-            }
+            LibraryGridPage(section: section, search: "", offset: $scrollOffset)
+                .id(section)
         }
+    }
+
+    private func refresh() {
+        Task { await library.scan(context: context) }
     }
 
     private func addFiles() {
@@ -110,22 +110,24 @@ struct ContentView: View {
 struct DropOverlay: View {
     var body: some View {
         ZStack {
-            Color.black.opacity(0.6)
-            VStack(spacing: 12) {
-                Image(systemName: "square.and.arrow.down")
-                    .font(.system(size: 44, weight: .semibold))
-                Text("Loslassen, um Filme hinzuzufügen")
-                    .font(.title3.weight(.semibold))
+            Theme.background.opacity(0.82)
+            VStack(spacing: 14) {
+                Image(systemName: "arrow.down.to.line")
+                    .font(.system(size: 40, weight: .bold))
+                    .foregroundStyle(Theme.accent)
+                Text("Loslassen zum Hinzufügen")
+                    .font(.system(size: 26, weight: .black))
                 Text("MP4, M4V und MOV")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textSecondary)
             }
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
-                .foregroundStyle(.white.opacity(0.6))
-                .padding(16)
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [10, 8]))
+                .foregroundStyle(Theme.accent.opacity(0.8))
+                .padding(18)
         }
+        .ignoresSafeArea()
         .allowsHitTesting(false)
     }
 }

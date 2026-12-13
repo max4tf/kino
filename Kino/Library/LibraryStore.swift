@@ -113,6 +113,14 @@ final class LibraryStore {
         NSWorkspace.shared.activateFileViewerSelecting([fileURL(for: movie)])
     }
 
+    var freeSpaceText: String? {
+        guard let bytes = try? folder
+            .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+            .volumeAvailableCapacityForImportantUsage
+        else { return nil }
+        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
     func openFolder() {
         NSWorkspace.shared.open(folder)
     }

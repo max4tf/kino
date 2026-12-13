@@ -29,10 +29,12 @@ struct KinoApp: App {
             ContentView()
                 .environment(library)
                 .environment(updater)
-                .frame(minWidth: 1100, minHeight: 720)
+                .frame(minWidth: 720, minHeight: 520)
                 .preferredColorScheme(.dark)
         }
         .modelContainer(container)
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1440, height: 900)
         .commands {
             CommandGroup(after: .appInfo) {
                 Button("Nach Updates suchen …") {
