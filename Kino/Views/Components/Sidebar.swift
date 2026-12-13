@@ -18,7 +18,10 @@ struct Sidebar: View {
 
             Spacer(minLength: 0)
 
-            StorageCard(count: movies.count)
+            VStack(alignment: .leading, spacing: 8) {
+                StorageCard(count: movies.count)
+                VersionLabel()
+            }
         }
         .padding(.horizontal, 14)
         .padding(.top, 52)
@@ -118,5 +121,68 @@ struct StorageCard: View {
         let used = ByteCountFormatter.string(fromByteCount: storage.used, countStyle: .file)
         let total = ByteCountFormatter.string(fromByteCount: storage.total, countStyle: .file)
         return "\(used) von \(total) · \(films)"
+    }
+}
+
+struct VersionLabel: View {
+    @Environment(UpdateChecker.self) private var updater
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(dotColor)
+                    .frame(width: 6, height: 6)
+                Text("Version \(updater.currentVersion)")
+                    .foregroundStyle(Theme.textSecondary)
+                Text("· \(status)")
+                    .foregroundStyle(statusColor)
+                    .lineLimit(1)
+            }
+            .font(.system(size: 11, weight: .medium))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(hovering ? Theme.surfaceHigh : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(help)
+    }
+
+    private var status: String {
+        switch updater.state {
+        case .checking: return "wird geprüft …"
+        case .downloading(let version): return "\(version) wird geladen"
+        case .ready(let version): return "\(version) bereit"
+        default: return updater.isUpToDate ? "aktuell" : "nicht geprüft"
+        }
+    }
+
+    private var dotColor: Color {
+        switch updater.state {
+        case .ready, .downloading: return Theme.accent
+        default: return updater.isUpToDate ? Theme.green : Theme.textSecondary
+        }
+    }
+
+    private var statusColor: Color {
+        if case .ready = updater.state { return Theme.accent }
+        return Theme.textSecondary
+    }
+
+    private var help: String {
+        if case .ready = updater.state { return "Klicken, um Kino neu zu starten und das Update zu installieren" }
+        return "Klicken, um nach Updates zu suchen"
+    }
+
+    private func action() {
+        if case .ready = updater.state {
+            updater.installAndRelaunch()
+        } else {
+            Task { await updater.check(userInitiated: true) }
+        }
     }
 }

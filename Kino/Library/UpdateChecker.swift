@@ -17,6 +17,7 @@ final class UpdateChecker {
     }
 
     private(set) var state: State = .idle
+    private(set) var latestVersion: String?
 
     @ObservationIgnored private var stagedApp: URL?
     @ObservationIgnored private var didAutoCheck = false
@@ -70,6 +71,7 @@ final class UpdateChecker {
             decoder.keyDecodingStrategy = .convertFromSnakeCase
             let release = try decoder.decode(Release.self, from: data)
             let latest = String(release.tagName.trimmingPrefix("v"))
+            latestVersion = latest
 
             guard Self.isNewer(latest, than: currentVersion) else {
                 state = userInitiated ? .upToDate : .idle
@@ -88,6 +90,11 @@ final class UpdateChecker {
         } catch {
             state = userInitiated ? .failed(Self.describe(error)) : .idle
         }
+    }
+
+    var isUpToDate: Bool {
+        guard let latestVersion else { return false }
+        return !Self.isNewer(latestVersion, than: currentVersion)
     }
 
     func dismissMessage() {
