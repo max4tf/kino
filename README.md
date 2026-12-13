@@ -51,6 +51,14 @@ git push origin v0.1.0
 
 Die DMG erscheint dann unter „Releases“. Die App ist nicht von Apple notarisiert: Beim ersten Start auf einem anderen Mac einmal in Systemeinstellungen → Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken.
 
+## Automatische Updates
+
+Beim Start prüft Kino, ob es auf GitHub ein neueres Release gibt (`releases/latest`). Ist eins da, lädt die App die DMG im Hintergrund und zeigt unten rechts „Neu starten“. Wer nicht neu startet, bekommt das Update beim nächsten Beenden installiert. Manuell: Kino → „Nach Updates suchen …“.
+
+Voraussetzung: Die App liegt im Ordner „Programme“ (bzw. einem Ordner mit Schreibrechten). Beim Starten aus Xcode (Debug) wird nicht geprüft.
+
+Neue Version veröffentlichen: Tag mit höherer Versionsnummer pushen, z. B. `v0.1.1`.
+
 ## Geplant
 
 - Version 2: DVD-Import (Laufwerk erkennen, mit ffmpeg in MP4 umwandeln, Fortschritt anzeigen). Nur DVDs ohne Kopierschutz.

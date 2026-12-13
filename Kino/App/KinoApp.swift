@@ -1,9 +1,20 @@
+import AppKit
 import SwiftUI
 import SwiftData
 
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            UpdateChecker.shared.installOnQuitIfReady()
+        }
+    }
+}
+
 @main
 struct KinoApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var library = LibraryStore()
+    private let updater = UpdateChecker.shared
 
     let container: ModelContainer = {
         do {
@@ -17,11 +28,17 @@ struct KinoApp: App {
         WindowGroup("Kino") {
             ContentView()
                 .environment(library)
+                .environment(updater)
                 .frame(minWidth: 1100, minHeight: 720)
                 .preferredColorScheme(.dark)
         }
         .modelContainer(container)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Nach Updates suchen …") {
+                    Task { await updater.check(userInitiated: true) }
+                }
+            }
             CommandGroup(after: .newItem) {
                 Button("Filme hinzufügen …") {
                     library.requestImport = true
@@ -33,6 +50,7 @@ struct KinoApp: App {
         WindowGroup("Player", id: "player", for: UUID.self) { $movieID in
             PlayerWindow(movieID: movieID)
                 .environment(library)
+                .environment(updater)
                 .preferredColorScheme(.dark)
         }
         .modelContainer(container)

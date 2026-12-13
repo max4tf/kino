@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct ContentView: View {
     @Environment(LibraryStore.self) private var library
+    @Environment(UpdateChecker.self) private var updater
     @Environment(\.modelContext) private var context
     @State private var section: LibrarySection? = .home
     @State private var search = ""
@@ -45,8 +46,26 @@ struct ContentView: View {
                 DropOverlay()
             }
         }
+        .overlay(alignment: .bottomTrailing) {
+            UpdateBanner()
+                .animation(.spring(duration: 0.35), value: updater.state)
+        }
+        .alert(
+            "Updates",
+            isPresented: Binding(
+                get: { updater.message != nil },
+                set: { if !$0 { updater.dismissMessage() } }
+            )
+        ) {
+            Button("OK", role: .cancel) { updater.dismissMessage() }
+        } message: {
+            Text(updater.message ?? "")
+        }
         .task {
             await library.scan(context: context)
+        }
+        .task {
+            await updater.checkOnLaunch()
         }
         .onChange(of: library.requestImport) { _, requested in
             guard requested else { return }
