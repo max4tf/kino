@@ -40,7 +40,7 @@ Videodateien sind in `.gitignore` ausgeschlossen.
 
 ## App weitergeben
 
-Bei jedem Push auf `main` baut GitHub Actions die App und legt `Kino.dmg` als Artefakt am Build ab (Tab „Actions“).
+Jeder Push auf `main` (außer reine README-Änderungen) baut die App und veröffentlicht sie automatisch als neues Release `v0.1.<Build-Nummer>` mit `Kino.dmg`. Installierte Apps holen sich das beim nächsten Start.
 
 Ein Release mit Download-Link: auf GitHub unter „Releases“ → „Draft a new release“ einen neuen Tag mit höherer Version anlegen (z. B. `v0.1.1`) und „Publish release“ klicken. Nach ein paar Minuten hängt die DMG am Release. Die App ist nicht von Apple notarisiert: Beim ersten Start auf einem anderen Mac einmal in Systemeinstellungen → Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken.
 

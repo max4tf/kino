@@ -3,6 +3,8 @@ name: Build
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "**.md"
   release:
     types: [published]
   pull_request:
@@ -29,8 +31,10 @@ jobs:
       - name: Version bestimmen
         id: version
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "release" ]]; then
             echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" ]]; then
+            echo "value=0.1.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
           else
             echo "value=0.0.0-dev" >> "$GITHUB_OUTPUT"
           fi
@@ -81,4 +85,15 @@ jobs:
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
+          files: Kino.dmg
+
+      - name: Neue Version veröffentlichen
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.value }}
+          name: Kino ${{ steps.version.outputs.value }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          make_latest: true
           files: Kino.dmg
