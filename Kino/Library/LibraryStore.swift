@@ -17,7 +17,11 @@ struct StorageInfo {
 @Observable
 @MainActor
 final class LibraryStore {
-    static let videoExtensions: Set<String> = ["mp4", "m4v", "mov"]
+    static let videoExtensions: Set<String> = [
+        "mp4", "m4v", "mov", "mkv", "avi", "webm", "m2ts", "mts", "ts",
+        "mpg", "mpeg", "vob", "wmv", "flv", "iso"
+    ]
+    static let appleExtensions: Set<String> = ["mp4", "m4v", "mov"]
 
     let folder: URL
     let thumbnailFolder: URL
@@ -26,6 +30,7 @@ final class LibraryStore {
     var thumbnailVersion = 0
 
     @ObservationIgnored private let cache = NSCache<NSString, NSImage>()
+    @ObservationIgnored private var probed: Set<UUID> = []
 
     init() {
         let movies = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask)[0]
@@ -127,6 +132,23 @@ final class LibraryStore {
     }
 
     private func analyze(_ movie: Movie) async {
+        let url = fileURL(for: movie)
+        if Self.appleExtensions.contains(url.pathExtension.lowercased()) {
+            await analyzeWithAVFoundation(movie)
+        }
+        guard movie.duration == 0 || !movie.hasThumbnail, !probed.contains(movie.uid) else { return }
+        probed.insert(movie.uid)
+        let result = await MediaProbe.analyze(url, thumbnailTo: thumbnailURL(for: movie))
+        if movie.duration == 0, let duration = result.duration {
+            movie.duration = duration
+        }
+        if !movie.hasThumbnail, result.hasThumbnail {
+            movie.hasThumbnail = true
+            thumbnailVersion += 1
+        }
+    }
+
+    private func analyzeWithAVFoundation(_ movie: Movie) async {
         let asset = AVURLAsset(url: fileURL(for: movie))
 
         if movie.duration == 0, let duration = try? await asset.load(.duration) {
@@ -143,12 +165,9 @@ final class LibraryStore {
         guard let result = try? await generator.image(at: time) else { return }
         let bitmap = NSBitmapImageRep(cgImage: result.image)
         guard let data = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.82]) else { return }
-        do {
-            try data.write(to: thumbnailURL(for: movie))
+        if (try? data.write(to: thumbnailURL(for: movie))) != nil {
             movie.hasThumbnail = true
             thumbnailVersion += 1
-        } catch {
-            return
         }
     }
 

@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, engine]
     paths-ignore:
       - "**.md"
   release:
@@ -22,8 +22,8 @@ jobs:
       - name: Xcode auswählen
         run: sudo xcode-select -s /Applications/Xcode_16.4.app || true
 
-      - name: XcodeGen installieren
-        run: brew install xcodegen
+      - name: Werkzeuge installieren
+        run: brew install xcodegen mpv dylibbundler
 
       - name: Projekt erzeugen
         run: xcodegen generate
@@ -53,39 +53,30 @@ jobs:
             CODE_SIGN_STYLE=Manual \
             build
 
-      - name: ffmpeg aus Cache laden
-        id: ffcache
-        uses: actions/cache@v4
-        with:
-          path: ffmpeg-bin/ffmpeg
-          key: ffmpeg-macos-arm64-v1
-
-      - name: ffmpeg herunterladen
-        if: steps.ffcache.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p ffmpeg-bin ffmpeg-extract
-          for attempt in 1 2 3 4 5; do
-            if curl -fL --retry 3 --retry-delay 5 -o ffmpeg.zip "https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/ffmpeg.zip"; then
-              break
-            fi
-            echo "Download fehlgeschlagen, neuer Versuch in 20 Sekunden"
-            sleep 20
-          done
-          unzip -o ffmpeg.zip -d ffmpeg-extract
-          FF=$(find ffmpeg-extract -type f -name ffmpeg | head -1)
-          cp "$FF" ffmpeg-bin/ffmpeg
-          chmod +x ffmpeg-bin/ffmpeg
-
-      - name: ffmpeg einbetten
+      - name: Bibliotheken einbetten
         run: |
           APP=build/Build/Products/Release/Kino.app
-          file ffmpeg-bin/ffmpeg | grep -q arm64
-          cp ffmpeg-bin/ffmpeg "$APP/Contents/Resources/ffmpeg"
-          chmod +x "$APP/Contents/Resources/ffmpeg"
-          codesign --force -s - "$APP/Contents/Resources/ffmpeg"
+          mkdir -p "$APP/Contents/Frameworks"
+          cp "$(brew --prefix ffmpeg)/bin/ffmpeg" "$APP/Contents/Resources/ffmpeg"
+          chmod u+w "$APP/Contents/Resources/ffmpeg"
+          dylibbundler -of -b -cd \
+            -x "$APP/Contents/MacOS/Kino" \
+            -x "$APP/Contents/Resources/ffmpeg" \
+            -d "$APP/Contents/Frameworks/" \
+            -p @executable_path/../Frameworks/ \
+            -s /opt/homebrew/lib
+          if otool -L "$APP/Contents/MacOS/Kino" "$APP/Contents/Resources/ffmpeg" "$APP"/Contents/Frameworks/* | grep -E "^\s+(/opt/homebrew|/usr/local)"; then
+            echo "Externe Bibliothekspfade gefunden"
+            exit 1
+          fi
           codesign --force --deep -s - "$APP"
-          "$APP/Contents/Resources/ffmpeg" -hide_banner -encoders | grep -q h264_videotoolbox
-          echo "ffmpeg eingebettet"
+          du -sh "$APP"
+
+      - name: Selbsttest
+        run: |
+          APP=build/Build/Products/Release/Kino.app
+          "$APP/Contents/Resources/ffmpeg" -hide_banner -loglevel error -f lavfi -i testsrc=duration=3:size=320x240:rate=25 -f lavfi -i sine=duration=3 -c:v mpeg2video -c:a ac3 -y "$RUNNER_TEMP/test.mkv"
+          "$APP/Contents/MacOS/Kino" --selftest "$RUNNER_TEMP/test.mkv"
 
       - name: DMG erstellen
         run: |

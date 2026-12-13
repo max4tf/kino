@@ -17,6 +17,14 @@ struct KinoApp: App {
     @State private var importer = MediaImporter()
     private let updater = UpdateChecker.shared
 
+    init() {
+        let arguments = CommandLine.arguments
+        if let index = arguments.firstIndex(of: "--selftest") {
+            let file = arguments.indices.contains(index + 1) ? arguments[index + 1] : ""
+            exit(MPVController.selfTest(file: file) ? 0 : 1)
+        }
+    }
+
     let container: ModelContainer = {
         do {
             return try ModelContainer(for: Movie.self)

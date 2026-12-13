@@ -7,8 +7,8 @@ import UniformTypeIdentifiers
 struct ImportJob: Identifiable, Equatable {
     enum State: Equatable {
         case waiting
+        case checking
         case copying
-        case converting
         case finished
         case failed(String)
         case cancelled
@@ -26,31 +26,11 @@ struct ImportJob: Identifiable, Equatable {
     }
 
     var isRunning: Bool {
-        state == .copying || state == .converting
+        state == .checking || state == .copying
     }
 
     var isOpen: Bool {
         state == .waiting || isRunning
-    }
-}
-
-final class LogBuffer: @unchecked Sendable {
-    private let lock = NSLock()
-    private var data = Data()
-
-    func append(_ chunk: Data) {
-        lock.lock()
-        data.append(chunk)
-        if data.count > 16_384 {
-            data = Data(data.suffix(16_384))
-        }
-        lock.unlock()
-    }
-
-    var contents: Data {
-        lock.lock()
-        defer { lock.unlock() }
-        return data
     }
 }
 
@@ -59,39 +39,33 @@ struct TitleSet {
     let size: Int64
 }
 
-struct ProgressScale {
-    let duration: Double?
-    let base: Double
-    let scale: Double
+final class CancelFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+
+    func cancel() {
+        lock.lock()
+        value = true
+        lock.unlock()
+    }
 }
 
 @Observable
 @MainActor
 final class MediaImporter {
-    static let directExtensions: Set<String> = ["mp4", "m4v", "mov"]
-    static let convertExtensions: Set<String> = ["mkv", "avi", "webm", "m2ts", "mts", "ts", "mpg", "mpeg", "vob", "wmv", "flv"]
-    static let discImageExtensions: Set<String> = ["iso"]
-    static var allExtensions: Set<String> { directExtensions.union(convertExtensions).union(discImageExtensions) }
+    static var allExtensions: Set<String> { LibraryStore.videoExtensions }
 
     private(set) var jobs: [ImportJob] = []
-    let ffmpegURL: URL?
 
     @ObservationIgnored private var running = false
-    @ObservationIgnored private var process: Process?
-    @ObservationIgnored private var cancelledJob: UUID?
-    @ObservationIgnored private var jobStartedAt: Date?
-
-    init() {
-        var candidates: [URL] = []
-        #if arch(arm64)
-        if let bundled = Bundle.main.url(forResource: "ffmpeg", withExtension: nil) {
-            candidates.append(bundled)
-        }
-        #endif
-        candidates.append(URL(fileURLWithPath: "/opt/homebrew/bin/ffmpeg"))
-        candidates.append(URL(fileURLWithPath: "/usr/local/bin/ffmpeg"))
-        ffmpegURL = candidates.first { FileManager.default.isExecutableFile(atPath: $0.path) }
-    }
+    @ObservationIgnored private var activeJob: UUID?
+    @ObservationIgnored private var cancelFlag: CancelFlag?
 
     var isActive: Bool {
         jobs.contains { $0.isOpen }
@@ -126,9 +100,10 @@ final class MediaImporter {
         switch current.state {
         case .waiting:
             update(job.id) { $0.state = .cancelled }
-        case .copying, .converting:
-            cancelledJob = job.id
-            process?.terminate()
+        case .checking, .copying:
+            if activeJob == job.id {
+                cancelFlag?.cancel()
+            }
         default:
             break
         }
@@ -145,170 +120,68 @@ final class MediaImporter {
 
     private func processQueue(library: LibraryStore, context: ModelContext) async {
         while let job = jobs.first(where: { $0.state == .waiting }) {
-            let ext = job.source.pathExtension.lowercased()
-            if Self.directExtensions.contains(ext) {
-                await copy(job, library: library)
-            } else if Self.discImageExtensions.contains(ext) {
-                await importDiscImage(job, library: library)
-            } else {
-                await convert(job, library: library)
-            }
+            await importFile(job, library: library)
             await library.scan(context: context)
         }
     }
 
-    private func copy(_ job: ImportJob, library: LibraryStore) async {
-        update(job.id) { $0.state = .copying }
+    private func importFile(_ job: ImportJob, library: LibraryStore) async {
+        let flag = CancelFlag()
+        cancelFlag = flag
+        activeJob = job.id
+        defer {
+            cancelFlag = nil
+            activeJob = nil
+        }
+
+        let ext = job.source.pathExtension.lowercased()
+        if ext == "iso" {
+            update(job.id) { $0.state = .checking }
+            if let problem = await Self.checkDiscImage(job.source) {
+                update(job.id) { $0.state = .failed(problem) }
+                return
+            }
+            if flag.isCancelled {
+                update(job.id) { $0.state = .cancelled }
+                return
+            }
+        }
+
+        update(job.id) {
+            $0.state = .copying
+            $0.progress = 0
+            $0.remaining = nil
+        }
+
         let parsed = LibraryStore.parse(job.name)
         let target = Self.uniqueURL(
             in: library.folder,
             base: Self.fileBaseName(title: parsed.title, year: parsed.year),
-            ext: job.source.pathExtension.lowercased()
+            ext: ext
         )
+        let temporary = library.folder.appendingPathComponent(".import-\(job.id.uuidString).\(ext)")
         let source = job.source
-        let success = await Task.detached(priority: .userInitiated) {
-            (try? FileManager.default.copyItem(at: source, to: target)) != nil
+        let jobID = job.id
+        let startedAt = Date()
+
+        let result = await Task.detached(priority: .userInitiated) { () -> Bool in
+            Self.copyFile(from: source, to: temporary, cancel: flag) { fraction in
+                Task { @MainActor [weak self] in
+                    self?.reportCopy(fraction, jobID: jobID, startedAt: startedAt)
+                }
+            }
         }.value
-        update(job.id) {
-            $0.progress = 1
-            $0.state = success ? .finished : .failed("Die Datei konnte nicht kopiert werden.")
-        }
-    }
 
-    private func convert(_ job: ImportJob, library: LibraryStore) async {
-        guard let ffmpegURL else {
-            update(job.id) { $0.state = .failed("ffmpeg fehlt. Installier es mit „brew install ffmpeg“.") }
-            return
-        }
-        begin(job)
-
-        let temporary = library.folder.appendingPathComponent(".import-\(job.id.uuidString).mp4")
-        let result = await transcode(input: job.source.path, jobID: job.id, ffmpeg: ffmpegURL, output: temporary, base: 0, scale: 1)
-        process = nil
-
-        if finishIfCancelled(job, temporaries: [temporary]) { return }
-        guard result.success else {
+        if flag.isCancelled {
             try? FileManager.default.removeItem(at: temporary)
-            let detail = result.error.map { " (\($0))" } ?? ""
-            update(job.id) { $0.state = .failed("Die Datei konnte nicht umgewandelt werden\(detail).") }
+            update(job.id) { $0.state = .cancelled }
             return
         }
-
-        let parsed = LibraryStore.parse(job.name)
-        let target = Self.uniqueURL(in: library.folder, base: Self.fileBaseName(title: parsed.title, year: parsed.year), ext: "mp4")
-        if (try? FileManager.default.moveItem(at: temporary, to: target)) != nil {
-            complete(job)
-        } else {
+        guard result, (try? FileManager.default.moveItem(at: temporary, to: target)) != nil else {
             try? FileManager.default.removeItem(at: temporary)
-            update(job.id) { $0.state = .failed("Die Datei konnte nicht gespeichert werden.") }
-        }
-    }
-
-    private func importDiscImage(_ job: ImportJob, library: LibraryStore) async {
-        guard let ffmpegURL else {
-            update(job.id) { $0.state = .failed("ffmpeg fehlt. Installier es mit „brew install ffmpeg“.") }
+            update(job.id) { $0.state = .failed("Die Datei konnte nicht kopiert werden.") }
             return
         }
-        begin(job)
-
-        let attachment = await Self.attachImage(job.source)
-        guard let mountPoints = attachment.mountPoints, !mountPoints.isEmpty else {
-            let detail = attachment.error.map { " (\($0))" } ?? ""
-            update(job.id) { $0.state = .failed("Die ISO-Datei konnte nicht geöffnet werden\(detail).") }
-            return
-        }
-
-        var failure: String? = "In der ISO wurde keine Video-DVD gefunden."
-        for mount in mountPoints {
-            let hasVideo = await Task.detached { !Self.titleSets(in: mount).isEmpty }.value
-            guard hasVideo else { continue }
-            failure = await convertTitles(of: job, mountedAt: mount, ffmpeg: ffmpegURL, library: library)
-            break
-        }
-
-        await Self.detach(attachment.devices, mountPoints: mountPoints)
-
-        if let failure {
-            update(job.id) { $0.state = .failed(failure) }
-        }
-    }
-
-    private func convertTitles(of job: ImportJob, mountedAt mount: URL, ffmpeg: URL, library: LibraryStore) async -> String? {
-        let titles = await Task.detached(priority: .userInitiated) {
-            Self.titleSets(in: mount)
-        }.value
-        guard !titles.isEmpty else {
-            return "In der ISO wurde keine Video-DVD gefunden."
-        }
-
-        let firstParts = titles.map { $0.vobs[0] }
-        let scrambled = await Task.detached(priority: .userInitiated) {
-            firstParts.map { Self.isScrambled($0) }
-        }.value
-        if !scrambled.contains(false) {
-            return "Diese ISO ist kopiergeschützt und kann nicht importiert werden."
-        }
-
-        let parsed = LibraryStore.parse(job.name)
-        let usable = titles.indices.filter { !scrambled[$0] }
-        let totalSize = Double(usable.reduce(Int64(0)) { $0 + titles[$1].size })
-        var done: Double = 0
-        var saved = 0
-        var problems: [String] = []
-
-        for index in titles.indices {
-            let title = titles[index]
-            let label = "Video \(index + 1) (\(ByteCountFormatter.string(fromByteCount: title.size, countStyle: .file)))"
-            if scrambled[index] {
-                problems.append("\(label): kopiergeschützt")
-                continue
-            }
-            let scale = totalSize > 0 ? Double(title.size) / totalSize : 1 / Double(max(usable.count, 1))
-            let temporary = library.folder.appendingPathComponent(".import-\(job.id.uuidString)-\(index).mp4")
-            let input = "concat:" + title.vobs.map { $0.path }.joined(separator: "|")
-            let result = await transcode(input: input, jobID: job.id, ffmpeg: ffmpeg, output: temporary, base: done, scale: scale)
-            process = nil
-
-            if finishIfCancelled(job, temporaries: [temporary]) { return nil }
-            done += scale
-
-            guard result.success else {
-                try? FileManager.default.removeItem(at: temporary)
-                problems.append("\(label): \(result.error ?? "Umwandlung fehlgeschlagen")")
-                continue
-            }
-            let name = titles.count > 1 ? "\(parsed.title) \(index + 1)" : parsed.title
-            let target = Self.uniqueURL(in: library.folder, base: Self.fileBaseName(title: name, year: parsed.year), ext: "mp4")
-            if (try? FileManager.default.moveItem(at: temporary, to: target)) != nil {
-                saved += 1
-            } else {
-                try? FileManager.default.removeItem(at: temporary)
-                problems.append("\(label): konnte nicht gespeichert werden")
-            }
-        }
-
-        guard saved > 0 else {
-            return problems.isEmpty
-                ? "Die Videos auf der ISO konnten nicht umgewandelt werden."
-                : "Nichts importiert. " + problems.joined(separator: " · ")
-        }
-        complete(job)
-        if !problems.isEmpty {
-            update(job.id) { $0.note = "\(saved) von \(titles.count) Videos importiert. Übersprungen: " + problems.joined(separator: " · ") }
-        }
-        return nil
-    }
-
-    private func begin(_ job: ImportJob) {
-        jobStartedAt = .now
-        update(job.id) {
-            $0.state = .converting
-            $0.progress = 0
-            $0.remaining = nil
-        }
-    }
-
-    private func complete(_ job: ImportJob) {
         update(job.id) {
             $0.progress = 1
             $0.remaining = nil
@@ -316,119 +189,66 @@ final class MediaImporter {
         }
     }
 
-    private func finishIfCancelled(_ job: ImportJob, temporaries: [URL]) -> Bool {
-        guard cancelledJob == job.id else { return false }
-        cancelledJob = nil
-        for url in temporaries {
-            try? FileManager.default.removeItem(at: url)
-        }
-        update(job.id) { $0.state = .cancelled }
-        return true
-    }
-
-    private func transcode(input: String, jobID: UUID, ffmpeg: URL, output: URL, base: Double, scale: Double) async -> (success: Bool, error: String?) {
-        let info = await Self.capture(ffmpeg, ["-hide_banner", "-nostdin", "-i", input])
-        let duration = Self.parseDuration(info)
-        let codec = Self.parseVideoCodec(info)
-
-        var videoOptions: [[String]] = []
-        if codec == "h264" {
-            videoOptions.append(["-c:v", "copy"])
-        } else if codec == "hevc" {
-            videoOptions.append(["-c:v", "copy", "-tag:v", "hvc1"])
-        }
-        let filter = codec == "mpeg2video" ? ["-vf", "bwdif=mode=send_frame:deint=interlaced"] : []
-        videoOptions.append(filter + ["-c:v", "h264_videotoolbox", "-b:v", "4500k", "-profile:v", "high", "-pix_fmt", "yuv420p"])
-        videoOptions.append(filter + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"])
-
-        var lastError: String?
-        for video in videoOptions {
-            if cancelledJob == jobID { return (false, nil) }
-            var arguments = [
-                "-hide_banner", "-nostdin", "-y",
-                "-fflags", "+genpts",
-                "-i", input,
-                "-map", "0:v:0", "-map", "0:a:0?",
-                "-sn", "-dn"
-            ]
-            arguments += video
-            arguments += [
-                "-c:a", "aac", "-b:a", "256k",
-                "-movflags", "+faststart",
-                "-progress", "pipe:1", "-nostats",
-                output.path
-            ]
-            let progress = ProgressScale(duration: duration, base: base, scale: scale)
-            let result = await run(ffmpeg, arguments: arguments, jobID: jobID, progress: progress)
-            if result.success {
-                return (true, nil)
-            }
-            lastError = result.error ?? lastError
-            try? FileManager.default.removeItem(at: output)
-        }
-        return (false, lastError)
-    }
-
-    private func report(_ seconds: Double, jobID: UUID, progress scale: ProgressScale) {
-        guard let duration = scale.duration, duration > 0 else { return }
-        let fraction = min(max(seconds / duration, 0), 1)
-        let progress = min(scale.base + fraction * scale.scale, 0.99)
+    private func reportCopy(_ fraction: Double, jobID: UUID, startedAt: Date) {
         var remaining: Double?
-        if let jobStartedAt, progress > 0.02 {
-            let elapsed = Date().timeIntervalSince(jobStartedAt)
-            remaining = elapsed * (1 - progress) / progress
+        if fraction > 0.02 {
+            let elapsed = Date().timeIntervalSince(startedAt)
+            remaining = elapsed * (1 - fraction) / fraction
         }
         update(jobID) {
-            $0.progress = max($0.progress, progress)
+            guard $0.state == .copying else { return }
+            $0.progress = fraction
             $0.remaining = remaining
         }
     }
 
-    private func run(_ tool: URL, arguments: [String], jobID: UUID, progress: ProgressScale) async -> (success: Bool, error: String?) {
-        await withCheckedContinuation { (continuation: CheckedContinuation<(success: Bool, error: String?), Never>) in
-            let log = LogBuffer()
-            let process = Process()
-            process.executableURL = tool
-            process.arguments = arguments
-            let outputPipe = Pipe()
-            let errorPipe = Pipe()
-            process.standardOutput = outputPipe
-            process.standardError = errorPipe
+    nonisolated static func checkDiscImage(_ url: URL) async -> String? {
+        let attachment = await attachImage(url)
+        guard let mounts = attachment.mountPoints, !mounts.isEmpty else {
+            let detail = attachment.error.map { " (\($0))" } ?? ""
+            return "Die ISO-Datei konnte nicht geöffnet werden\(detail)."
+        }
+        let titles = mounts.flatMap { titleSets(in: $0) }
+        var problem: String?
+        if let main = titles.max(by: { $0.size < $1.size }) {
+            if isScrambled(main.vobs[0]) {
+                problem = "Diese ISO ist kopiergeschützt und kann nicht abgespielt werden."
+            }
+        } else {
+            problem = "In der ISO wurde keine Video-DVD gefunden."
+        }
+        await detach(attachment.devices, mountPoints: mounts)
+        return problem
+    }
 
-            errorPipe.fileHandleForReading.readabilityHandler = { handle in
-                let chunk = handle.availableData
-                if chunk.isEmpty {
-                    handle.readabilityHandler = nil
-                    return
-                }
-                log.append(chunk)
-            }
-            outputPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
-                let data = handle.availableData
-                if data.isEmpty {
-                    handle.readabilityHandler = nil
-                    return
-                }
-                guard let seconds = Self.parseProgress(String(decoding: data, as: UTF8.self)) else { return }
-                Task { @MainActor in
-                    self?.report(seconds, jobID: jobID, progress: progress)
-                }
-            }
-            process.terminationHandler = { finished in
-                outputPipe.fileHandleForReading.readabilityHandler = nil
-                errorPipe.fileHandleForReading.readabilityHandler = nil
-                let rest = errorPipe.fileHandleForReading.readDataToEndOfFile()
-                log.append(rest)
-                let ok = finished.terminationStatus == 0
-                continuation.resume(returning: (ok, ok ? nil : Self.meaningfulLine(log.contents)))
-            }
+    nonisolated static func copyFile(from source: URL, to target: URL, cancel: CancelFlag, progress: @escaping @Sendable (Double) -> Void) -> Bool {
+        let size = Int64((try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        guard FileManager.default.createFile(atPath: target.path, contents: nil),
+              let input = try? FileHandle(forReadingFrom: source),
+              let output = try? FileHandle(forWritingTo: target)
+        else { return false }
+        defer {
+            try? input.close()
+            try? output.close()
+        }
+        var copied: Int64 = 0
+        var lastReport = Date.distantPast
+        while !cancel.isCancelled {
+            let chunk: Data
             do {
-                try process.run()
-                self.process = process
+                guard let data = try input.read(upToCount: 8 << 20), !data.isEmpty else { return true }
+                chunk = data
+                try output.write(contentsOf: chunk)
             } catch {
-                continuation.resume(returning: (false, error.localizedDescription))
+                return false
+            }
+            copied += Int64(chunk.count)
+            if size > 0, Date().timeIntervalSince(lastReport) > 0.25 {
+                lastReport = .now
+                progress(min(Double(copied) / Double(size), 1))
             }
         }
+        return false
     }
 
     nonisolated static func attachImage(_ url: URL) async -> (mountPoints: [URL]?, devices: [String], error: String?) {
@@ -616,21 +436,6 @@ final class MediaImporter {
         let seconds = Double(match.3) ?? 0
         let total = hours * 3600 + minutes * 60 + seconds
         return total > 0 ? total : nil
-    }
-
-    nonisolated static func parseVideoCodec(_ text: String) -> String? {
-        guard let match = text.firstMatch(of: #/Video: ([A-Za-z0-9_]+)/#) else { return nil }
-        return String(match.1).lowercased()
-    }
-
-    nonisolated static func parseProgress(_ text: String) -> Double? {
-        var value: Double?
-        for line in text.split(separator: "\n") where line.hasPrefix("out_time_us=") || line.hasPrefix("out_time_ms=") {
-            if let raw = line.split(separator: "=").last, let micro = Double(raw) {
-                value = micro / 1_000_000
-            }
-        }
-        return value
     }
 
     nonisolated static func fileBaseName(title: String, year: Int?) -> String {

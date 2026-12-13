@@ -2,7 +2,7 @@ name: Kino
 options:
   bundleIdPrefix: de.elou
   deploymentTarget:
-    macOS: "14.0"
+    macOS: "15.0"
   createIntermediateGroups: true
 settings:
   base:
@@ -29,3 +29,11 @@ targets:
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "-"
         ENABLE_HARDENED_RUNTIME: NO
+        ARCHS: arm64
+        ONLY_ACTIVE_ARCH: NO
+        HEADER_SEARCH_PATHS: /opt/homebrew/include
+        LIBRARY_SEARCH_PATHS: /opt/homebrew/lib
+        OTHER_LDFLAGS: -lmpv
+        SWIFT_OBJC_BRIDGING_HEADER: Kino/Bridging-Header.h
+        LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
+        GCC_PREPROCESSOR_DEFINITIONS: GL_SILENCE_DEPRECATION=1

@@ -95,10 +95,10 @@ struct ImportJobRow: View {
                 }
             }
 
-            if job.state == .converting {
+            if job.state == .copying {
                 ProgressBar(value: job.progress, height: 4, track: Theme.track)
-                    .animation(.easeOut(duration: 0.4), value: job.progress)
-            } else if job.state == .copying {
+                    .animation(.easeOut(duration: 0.3), value: job.progress)
+            } else if job.state == .checking {
                 ProgressView()
                     .progressViewStyle(.linear)
                     .tint(Theme.text)
@@ -123,8 +123,8 @@ struct ImportJobRow: View {
     private var icon: String {
         switch job.state {
         case .waiting: "clock"
+        case .checking: "magnifyingglass"
         case .copying: "doc.on.doc"
-        case .converting: "arrow.triangle.2.circlepath"
         case .finished: "checkmark"
         case .failed: "exclamationmark.triangle.fill"
         case .cancelled: "minus.circle"
@@ -143,15 +143,15 @@ struct ImportJobRow: View {
         switch job.state {
         case .waiting:
             return "Wartet …"
+        case .checking:
+            return "ISO wird geprüft …"
         case .copying:
-            return "Wird kopiert …"
-        case .converting:
             let percent = Int((job.progress * 100).rounded())
-            if let remaining = job.remaining {
+            if let remaining = job.remaining, remaining > 5 {
                 let minutes = max(1, Int((remaining / 60).rounded()))
-                return "Wird umgewandelt · \(percent) % · noch ca. \(minutes) Min."
+                return "Wird kopiert · \(percent) % · noch ca. \(minutes) Min."
             }
-            return "Wird umgewandelt · \(percent) %"
+            return "Wird kopiert · \(percent) %"
         case .finished:
             return "In der Mediathek"
         case .failed(let message):
