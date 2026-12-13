@@ -93,9 +93,11 @@ final class MPVLayer: CAOpenGLLayer {
         let ready = frameReady
         frameReady = false
         stateLock.unlock()
-        if force { return true }
-        guard ready else { return false }
-        return controller.renderUpdateFlags() & UInt64(MPV_RENDER_UPDATE_FRAME.rawValue) != 0
+        var hasFrame = false
+        if ready {
+            hasFrame = controller.renderUpdateFlags() & UInt64(MPV_RENDER_UPDATE_FRAME.rawValue) != 0
+        }
+        return force || hasFrame
     }
 
     override func draw(
