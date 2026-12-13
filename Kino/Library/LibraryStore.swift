@@ -23,7 +23,6 @@ final class LibraryStore {
     let thumbnailFolder: URL
     var isScanning = false
     var requestImport = false
-    var requestDVDImport = false
     var thumbnailVersion = 0
 
     @ObservationIgnored private let cache = NSCache<NSString, NSImage>()
@@ -91,34 +90,6 @@ final class LibraryStore {
         try? context.save()
     }
 
-    func importFiles(_ urls: [URL], context: ModelContext) async {
-        for url in urls where Self.videoExtensions.contains(url.pathExtension.lowercased()) {
-            let base = url.deletingPathExtension().lastPathComponent
-            var target = folder.appendingPathComponent(url.lastPathComponent)
-            var counter = 2
-            while FileManager.default.fileExists(atPath: target.path) {
-                target = folder.appendingPathComponent("\(base) \(counter).\(url.pathExtension)")
-                counter += 1
-            }
-            let destination = target
-            await Task.detached(priority: .userInitiated) {
-                try? FileManager.default.copyItem(at: url, to: destination)
-            }.value
-        }
-        await scan(context: context)
-    }
-
-    func chooseFiles() -> [URL] {
-        let panel = NSOpenPanel()
-        panel.title = "Filme hinzufügen"
-        panel.prompt = "Hinzufügen"
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
-        panel.allowedContentTypes = [UTType.mpeg4Movie, UTType.quickTimeMovie]
-            + [UTType(filenameExtension: "m4v")].compactMap { $0 }
-        return panel.runModal() == .OK ? panel.urls : []
-    }
-
     func reveal(_ movie: Movie) {
         NSWorkspace.shared.activateFileViewerSelecting([fileURL(for: movie)])
     }
@@ -142,26 +113,6 @@ final class LibraryStore {
         else { return nil }
         let totalBytes = Int64(total)
         return StorageInfo(used: max(totalBytes - available, 0), total: totalBytes)
-    }
-
-    func apply(_ metadata: ImportMetadata, toFileNamed fileName: String, context: ModelContext) {
-        let descriptor = FetchDescriptor<Movie>(predicate: #Predicate { $0.fileName == fileName })
-        guard let movie = try? context.fetch(descriptor).first else { return }
-        movie.title = metadata.title
-        movie.year = metadata.year
-        movie.genre = metadata.genre
-        movie.kind = metadata.kind
-        movie.addedAt = .now
-        if let cover = metadata.cover,
-           let tiff = cover.tiffRepresentation,
-           let bitmap = NSBitmapImageRep(data: tiff),
-           let data = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.85]) {
-            if (try? data.write(to: thumbnailURL(for: movie))) != nil {
-                movie.hasThumbnail = true
-                thumbnailVersion += 1
-            }
-        }
-        try? context.save()
     }
 
     func moveToTrash(_ movie: Movie, context: ModelContext) {

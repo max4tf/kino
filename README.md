@@ -52,9 +52,9 @@ Voraussetzung: Die App liegt im Ordner „Programme“ (bzw. einem Ordner mit Sc
 
 Neue Version veröffentlichen: neues Release mit höherer Versionsnummer anlegen, z. B. `v0.1.1`.
 
-## DVD-Import
+## Importieren
 
-Seitenleiste → „DVD-Laufwerk“ oder „DVD importieren“ (⌘I). Kino erkennt eingelegte Video-DVDs (`VIDEO_TS`), wandelt den Haupttitel mit ffmpeg in MP4 (H.264 + AAC) um und legt ihn mit Titel, Jahr, Genre und optionalem Cover in der Mediathek ab. Nur DVDs ohne Kopierschutz.
+„Importieren“ (⌘O) oder Dateien ins Fenster ziehen. MP4, M4V und MOV werden direkt kopiert. MKV und andere Formate (AVI, WebM, M2TS, MPG …) wandelt Kino mit ffmpeg in MP4 um: H.264/HEVC wird ohne Qualitätsverlust übernommen, alles andere neu kodiert, Ton als AAC. Fortschritt und Restzeit stehen unten rechts.
 
 ffmpeg steckt in der App (Apple Silicon). Auf Intel-Macs wird ein über Homebrew installiertes ffmpeg genutzt.
 

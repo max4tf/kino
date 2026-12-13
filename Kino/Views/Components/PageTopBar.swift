@@ -14,7 +14,7 @@ struct PageTopBar: View {
                 HStack(spacing: 8) {
                     Image(systemName: "plus")
                         .font(.system(size: 13, weight: .bold))
-                    Text("DVD importieren")
+                    Text("Importieren")
                 }
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Theme.text)

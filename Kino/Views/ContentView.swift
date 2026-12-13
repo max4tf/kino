@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(UpdateChecker.self) private var updater
+    @Environment(MediaImporter.self) private var importer
     @Environment(\.modelContext) private var context
     @State private var selection: SidebarItem = .home
     @State private var search = ""
@@ -32,8 +33,12 @@ struct ContentView: View {
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            UpdateBanner()
-                .animation(.spring(duration: 0.35), value: updater.state)
+            VStack(alignment: .trailing, spacing: 0) {
+                UpdateBanner()
+                    .animation(.spring(duration: 0.35), value: updater.state)
+                ImportQueueView()
+                    .animation(.spring(duration: 0.35), value: importer.jobs.isEmpty)
+            }
         }
         .alert(
             "Updates",
@@ -60,18 +65,11 @@ struct ContentView: View {
             library.requestImport = false
             addFiles()
         }
-        .onChange(of: library.requestDVDImport) { _, requested in
-            guard requested else { return }
-            library.requestDVDImport = false
-            selection = .dvd
-        }
     }
 
     @ViewBuilder
     private var page: some View {
-        if selection == .dvd {
-            ImportView { selection = .home }
-        } else if !search.isEmpty {
+        if !search.isEmpty {
             LibraryGridPage(item: nil, search: $search, onImport: openImport)
                 .id("search")
         } else if selection == .home {
@@ -83,13 +81,13 @@ struct ContentView: View {
     }
 
     private func openImport() {
-        selection = .dvd
+        addFiles()
     }
 
     private func addFiles() {
-        let urls = library.chooseFiles()
+        let urls = importer.chooseFiles()
         guard !urls.isEmpty else { return }
-        Task { await library.importFiles(urls, context: context) }
+        importer.enqueue(urls, library: library, context: context)
     }
 
     private func handleDrop(_ providers: [NSItemProvider]) {
@@ -100,7 +98,7 @@ struct ContentView: View {
                     urls.append(url)
                 }
             }
-            await library.importFiles(urls, context: context)
+            importer.enqueue(urls, library: library, context: context)
         }
     }
 }
@@ -114,7 +112,7 @@ struct DropOverlay: View {
                     .font(.system(size: 40, weight: .semibold))
                 Text("Loslassen, um Filme hinzuzufügen")
                     .font(.system(size: 22, weight: .bold))
-                Text("MP4, M4V und MOV")
+                Text("MKV, MP4, MOV und weitere Videoformate")
                     .foregroundStyle(Theme.textSecondary)
             }
             .foregroundStyle(Theme.text)

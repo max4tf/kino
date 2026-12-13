@@ -6,7 +6,6 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     case recent
     case genres
     case homeVideos
-    case dvd
 
     static let library: [SidebarItem] = [.home, .films, .recent, .genres, .homeVideos]
 
@@ -19,7 +18,6 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .recent: "Zuletzt hinzugefügt"
         case .genres: "Genres"
         case .homeVideos: "Heimvideos"
-        case .dvd: "DVD-Laufwerk"
         }
     }
 
@@ -30,7 +28,6 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .recent: "clock"
         case .genres: "square.grid.2x2"
         case .homeVideos: "video"
-        case .dvd: "opticaldisc"
         }
     }
 }

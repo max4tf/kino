@@ -3,7 +3,6 @@ import SwiftData
 
 struct Sidebar: View {
     @Binding var selection: SidebarItem
-    @Environment(DVDImporter.self) private var importer
     @Environment(LibraryStore.self) private var library
     @Query private var movies: [Movie]
 
@@ -14,12 +13,6 @@ struct Sidebar: View {
                     SidebarRow(item: item, selected: selection == item) {
                         selection = item
                     }
-                }
-            }
-
-            group("Geräte") {
-                SidebarRow(item: .dvd, selected: selection == .dvd, dot: importer.disc != nil) {
-                    selection = .dvd
                 }
             }
 

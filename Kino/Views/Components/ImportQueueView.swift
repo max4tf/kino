@@ -1,0 +1,159 @@
+import SwiftUI
+
+struct ImportQueueView: View {
+    @Environment(MediaImporter.self) private var importer
+
+    var body: some View {
+        if !importer.jobs.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 10) {
+                    if importer.isActive {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(Theme.green)
+                    }
+                    Text(importer.isActive ? "Import läuft" : "Import abgeschlossen")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                    Spacer()
+                    if !importer.isActive {
+                        Button {
+                            withAnimation(.easeOut(duration: 0.2)) {
+                                importer.clearFinished()
+                            }
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(Theme.textTertiary)
+                                .frame(width: 24, height: 24)
+                                .background(Theme.surfaceHigh, in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Schließen")
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+
+                Rectangle()
+                    .fill(Theme.border)
+                    .frame(height: 1)
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        ForEach(importer.jobs) { job in
+                            ImportJobRow(job: job)
+                        }
+                    }
+                    .padding(16)
+                }
+                .frame(maxHeight: 280)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(width: 360)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Theme.border)
+            )
+            .shadow(color: .black.opacity(0.45), radius: 24, y: 10)
+            .padding(20)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+}
+
+struct ImportJobRow: View {
+    let job: ImportJob
+    @Environment(MediaImporter.self) private var importer
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(iconColor)
+                    .frame(width: 16)
+                Text(job.name)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 8)
+                if job.isOpen {
+                    Button {
+                        importer.cancel(job)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Abbrechen")
+                    .accessibilityLabel("Import abbrechen")
+                }
+            }
+
+            if job.state == .converting {
+                ProgressBar(value: job.progress, height: 4, track: Theme.track)
+                    .animation(.easeOut(duration: 0.4), value: job.progress)
+            } else if job.state == .copying {
+                ProgressView()
+                    .progressViewStyle(.linear)
+                    .tint(Theme.text)
+            }
+
+            Text(status)
+                .font(.system(size: 12))
+                .foregroundStyle(statusColor)
+                .lineLimit(2)
+        }
+    }
+
+    private var icon: String {
+        switch job.state {
+        case .waiting: "clock"
+        case .copying: "doc.on.doc"
+        case .converting: "arrow.triangle.2.circlepath"
+        case .finished: "checkmark"
+        case .failed: "exclamationmark.triangle.fill"
+        case .cancelled: "minus.circle"
+        }
+    }
+
+    private var iconColor: Color {
+        switch job.state {
+        case .finished: Theme.green
+        case .failed: Theme.danger
+        default: Theme.textTertiary
+        }
+    }
+
+    private var status: String {
+        switch job.state {
+        case .waiting:
+            return "Wartet …"
+        case .copying:
+            return "Wird kopiert …"
+        case .converting:
+            let percent = Int((job.progress * 100).rounded())
+            if let remaining = job.remaining {
+                let minutes = max(1, Int((remaining / 60).rounded()))
+                return "Wird umgewandelt · \(percent) % · noch ca. \(minutes) Min."
+            }
+            return "Wird umgewandelt · \(percent) %"
+        case .finished:
+            return "In der Mediathek"
+        case .failed(let message):
+            return message
+        case .cancelled:
+            return "Abgebrochen"
+        }
+    }
+
+    private var statusColor: Color {
+        if case .failed = job.state { return Theme.danger }
+        return Theme.textSecondary
+    }
+}

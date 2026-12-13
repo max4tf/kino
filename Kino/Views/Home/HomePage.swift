@@ -143,20 +143,20 @@ struct EmptyLibraryView: View {
                 .font(.system(size: 32, weight: .heavy))
                 .tracking(-0.64)
                 .foregroundStyle(Theme.text)
-            Text("Importier eine DVD oder zieh MP4-Dateien in dieses Fenster.")
+            Text("Importier Videodateien wie MKV oder MP4 oder zieh sie in dieses Fenster.")
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
             HStack(spacing: 12) {
                 Button(action: onImport) {
                     HStack(spacing: 8) {
-                        Image(systemName: "opticaldisc")
-                        Text("DVD importieren")
+                        Image(systemName: "plus")
+                        Text("Importieren")
                     }
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                Button("Dateien hinzufügen") {
-                    library.requestImport = true
+                Button("Ordner öffnen") {
+                    library.openFolder()
                 }
                 .buttonStyle(SecondaryButtonStyle())
             }

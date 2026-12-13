@@ -93,7 +93,7 @@ struct LibraryGridPage: View {
                 .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(Theme.text)
             Text(search.isEmpty
-                 ? "Importier eine DVD oder leg bei einem Titel unter „Details“ fest, wo er erscheinen soll."
+                 ? "Importier Videos oder leg bei einem Titel unter „Details“ fest, wo er erscheinen soll."
                  : "Versuch es mit einem anderen Titel oder Genre.")
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.textSecondary)

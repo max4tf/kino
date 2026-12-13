@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct KinoApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var library = LibraryStore()
-    @State private var importer = DVDImporter()
+    @State private var importer = MediaImporter()
     private let updater = UpdateChecker.shared
 
     let container: ModelContainer = {
@@ -44,14 +44,10 @@ struct KinoApp: App {
                 }
             }
             CommandGroup(after: .newItem) {
-                Button("Filme hinzufügen …") {
+                Button("Importieren …") {
                     library.requestImport = true
                 }
                 .keyboardShortcut("o")
-                Button("DVD importieren …") {
-                    library.requestDVDImport = true
-                }
-                .keyboardShortcut("i")
             }
         }
 
