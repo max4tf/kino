@@ -385,40 +385,65 @@ final class MediaImporter {
     }
 
     nonisolated static func attachImage(_ url: URL) async -> (mountPoints: [URL]?, devices: [String], error: String?) {
+        let diskutil = URL(fileURLWithPath: "/usr/sbin/diskutil")
         let hdiutil = URL(fileURLWithPath: "/usr/bin/hdiutil")
-        let base = ["attach", url.path, "-readonly", "-nobrowse", "-noverify", "-noautoopen", "-plist"]
+        let attempts: [(URL, [String])] = [
+            (diskutil, ["image", "--plist", "attach", "--readOnly", "--mountOptions", "nobrowse", url.path]),
+            (diskutil, ["image", "attach", "--plist", "--readOnly", "--mountOptions", "nobrowse", url.path]),
+            (hdiutil, ["attach", url.path, "-readonly", "-nobrowse", "-noverify", "-noautoopen", "-plist"]),
+            (hdiutil, ["attach", url.path, "-readonly", "-nobrowse", "-noverify", "-noautoopen", "-plist", "-imagekey", "diskimage-class=CRawDiskImage"])
+        ]
         var lastError: String?
-        for extra in [[], ["-imagekey", "diskimage-class=CRawDiskImage"]] {
-            let result = await runCapturing(hdiutil, base + extra)
+        for (tool, arguments) in attempts {
+            let result = await runCapturing(tool, arguments)
             if result.status == 0,
-               let plist = try? PropertyListSerialization.propertyList(from: result.output, format: nil) as? [String: Any],
+               let plist = parsePlist(result.output),
                let entities = plist["system-entities"] as? [[String: Any]] {
-                let mounts = entities.compactMap { $0["mount-point"] as? String }.map { URL(fileURLWithPath: $0, isDirectory: true) }
+                let mounts = entities
+                    .compactMap { $0["mount-point"] as? String }
+                    .map { URL(fileURLWithPath: $0, isDirectory: true) }
                 let devices = entities.compactMap { $0["dev-entry"] as? String }
                 if !mounts.isEmpty {
                     return (mounts, devices, nil)
                 }
-                if let device = devices.first {
-                    _ = await runTool(hdiutil, ["detach", device, "-force"])
-                }
+                await detach(devices, mountPoints: [])
                 lastError = "kein lesbares Dateisystem"
-            } else {
-                let message = String(decoding: result.error, as: UTF8.self)
-                    .split(separator: "\n")
-                    .map { $0.trimmingCharacters(in: .whitespaces) }
-                    .first { !$0.isEmpty }
-                lastError = message.map { String($0) } ?? lastError
+            } else if let message = meaningfulLine(result.error) ?? meaningfulLine(result.output) {
+                lastError = message
             }
         }
         return (nil, [], lastError)
     }
 
+    nonisolated static func parsePlist(_ data: Data) -> [String: Any]? {
+        if let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] {
+            return plist
+        }
+        let text = String(decoding: data, as: UTF8.self)
+        guard let start = text.range(of: "<?xml"),
+              let end = text.range(of: "</plist>", range: start.upperBound..<text.endIndex)
+        else { return nil }
+        let xml = Data(text[start.lowerBound..<end.upperBound].utf8)
+        return try? PropertyListSerialization.propertyList(from: xml, format: nil) as? [String: Any]
+    }
+
+    nonisolated static func meaningfulLine(_ data: Data) -> String? {
+        String(decoding: data, as: UTF8.self)
+            .split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.uppercased().hasPrefix("WARNING") && !$0.localizedCaseInsensitiveContains("deprecated") && !$0.hasPrefix("<") }
+            .last
+    }
+
     nonisolated static func detach(_ devices: [String], mountPoints: [URL]) async {
+        let diskutil = URL(fileURLWithPath: "/usr/sbin/diskutil")
         let hdiutil = URL(fileURLWithPath: "/usr/bin/hdiutil")
         if let device = devices.sorted(by: { $0.count < $1.count }).first {
+            if await runTool(diskutil, ["eject", device]) { return }
             if await runTool(hdiutil, ["detach", device, "-force"]) { return }
         }
         for mount in mountPoints {
+            if await runTool(diskutil, ["unmount", "force", mount.path]) { continue }
             _ = await runTool(hdiutil, ["detach", mount.path, "-force"])
         }
     }
