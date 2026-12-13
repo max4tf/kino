@@ -4,6 +4,10 @@ import QuartzCore
 import SwiftUI
 
 final class MPVLayer: CAOpenGLLayer {
+    nonisolated(unsafe) static var diagnose = false
+    nonisolated(unsafe) static var drawCount = 0
+    nonisolated(unsafe) static var coloredCount = 0
+
     let controller: MPVController
     private let renderQueue = DispatchQueue(label: "de.elou.kino.mpv.render")
     private var glContext: CGLContextObj?
@@ -97,6 +101,15 @@ final class MPVLayer: CAOpenGLLayer {
             glClear(GLbitfield(GL_COLOR_BUFFER_BIT))
         } else {
             controller.render(fbo: framebuffer, width: viewport[2], height: viewport[3])
+        }
+        if Self.diagnose {
+            Self.drawCount += 1
+            glBindFramebuffer(GLenum(GL_READ_FRAMEBUFFER), GLuint(framebuffer))
+            var pixel: [UInt8] = [0, 0, 0, 0]
+            glReadPixels(viewport[2] / 2, viewport[3] / 2, 1, 1, GLenum(GL_RGBA), GLenum(GL_UNSIGNED_BYTE), &pixel)
+            if pixel[0] > 40 || pixel[1] > 40 || pixel[2] > 40 {
+                Self.coloredCount += 1
+            }
         }
         glFlush()
     }
@@ -230,6 +243,7 @@ enum RenderSelfTest {
                 frames += 1
                 lastCode = controller.render(fbo: Int32(framebuffer), width: width, height: height)
                 glFinish()
+                glBindFramebuffer(GLenum(GL_FRAMEBUFFER), framebuffer)
                 glReadPixels(0, 0, width, height, GLenum(GL_RGBA), GLenum(GL_UNSIGNED_BYTE), &pixels)
                 let colored = stride(from: 0, to: pixels.count, by: 4).filter { pixels[$0] > 40 || pixels[$0 + 1] > 40 || pixels[$0 + 2] > 40 }.count
                 if colored > Int(width * height) / 4 {
@@ -242,5 +256,39 @@ enum RenderSelfTest {
         let sample = Array(pixels.prefix(16))
         print("Bildtest: kein Bild innerhalb von 20 Sekunden, Frames \(frames), letzter Code \(lastCode), Pixel \(sample), Zeit \(controller.string("time-pos") ?? "-"), Video \(controller.string("video-codec") ?? "-")")
         return false
+    }
+}
+
+enum WindowSelfTest {
+    @MainActor
+    static func run(file: String) -> Bool {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.regular)
+        guard let controller = MPVController(audio: false) else {
+            print("Fenstertest: mpv startet nicht")
+            return false
+        }
+        let window = NSWindow(
+            contentRect: NSRect(x: 120, y: 120, width: 640, height: 360),
+            styleMask: [.titled, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        let view = MPVVideoView(controller: controller)
+        window.contentView = view
+        window.makeKeyAndOrderFront(nil)
+        app.activate(ignoringOtherApps: true)
+        MPVLayer.diagnose = true
+        controller.command(["loadfile", file, "replace"])
+
+        let end = Date().addingTimeInterval(10)
+        while Date() < end {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        print("Fenstertest: \(MPVLayer.drawCount) Zeichenvorgänge, \(MPVLayer.coloredCount) mit Bild, Render-Kontext \(controller.renderContext != nil), Fehler \(controller.renderError ?? "-")")
+        let success = MPVLayer.coloredCount > 5
+        view.videoLayer.teardown()
+        controller.destroy()
+        return success
     }
 }
