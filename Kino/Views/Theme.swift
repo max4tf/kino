@@ -29,6 +29,7 @@ enum Theme {
     static let label = Color(hex: 0xC7C7CC)
     static let accent = Color(hex: 0xE9A15B)
     static let green = Color(hex: 0x30D158)
+    static let danger = Color(hex: 0xFF6961)
     static let backgroundNS = NSColor(red: 0.039, green: 0.039, blue: 0.047, alpha: 1)
 
     static func palette(for seed: String) -> (background: Color, shape: Color) {

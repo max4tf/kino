@@ -183,6 +183,7 @@ struct MovieMenu: View {
     @Binding var showDetails: Bool
     @Environment(LibraryStore.self) private var library
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.modelContext) private var context
 
     var body: some View {
         Button("Abspielen") {
@@ -206,6 +207,10 @@ struct MovieMenu: View {
         }
         Button("Im Finder zeigen") {
             library.reveal(movie)
+        }
+        Divider()
+        Button("In den Papierkorb legen", role: .destructive) {
+            library.moveToTrash(movie, context: context)
         }
     }
 }

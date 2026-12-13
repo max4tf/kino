@@ -150,12 +150,12 @@ struct DiscCard: View {
             VStack(spacing: 6) {
                 HStack(spacing: 8) {
                     Circle()
-                        .fill(importer.disc == nil ? Theme.textSecondary : Theme.green)
+                        .fill(statusColor)
                         .frame(width: 8, height: 8)
-                    Text(importer.disc == nil ? "Keine DVD eingelegt" : "DVD erkannt")
+                    Text(statusText)
                 }
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(importer.disc == nil ? Theme.textSecondary : Theme.green)
+                .foregroundStyle(statusColor)
 
                 Text(importer.disc?.name ?? "DVD-Laufwerk")
                     .font(.system(size: 22, weight: .bold))
@@ -185,6 +185,16 @@ struct DiscCard: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(Theme.border)
         )
+    }
+
+    private var statusText: String {
+        if importer.disc == nil { return "Keine DVD eingelegt" }
+        return importer.isProtected ? "Kopiergeschützt" : "DVD erkannt"
+    }
+
+    private var statusColor: Color {
+        if importer.disc == nil { return Theme.textSecondary }
+        return importer.isProtected ? Theme.danger : Theme.green
     }
 }
 
@@ -347,10 +357,14 @@ struct ProgressCard: View {
                 StepRow(state: importer.step(2), text: "In Mediathek speichern")
             }
 
-            if let message = importer.errorMessage {
+            if importer.isProtected {
+                Label("Diese DVD ist kopiergeschützt (z. B. eine gekaufte Film-DVD) und kann nicht importiert werden.", systemImage: "lock.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.danger)
+            } else if let message = importer.errorMessage {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 13))
-                    .foregroundStyle(Color(hex: 0xFF6961))
+                    .foregroundStyle(Theme.danger)
             } else if importer.ffmpegURL == nil {
                 Label("ffmpeg wurde nicht gefunden. Installier es mit „brew install ffmpeg“ und starte Kino neu.", systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 13))

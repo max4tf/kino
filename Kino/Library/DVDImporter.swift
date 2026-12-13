@@ -40,6 +40,7 @@ final class DVDImporter {
     private(set) var disc: DVDDisc?
     private(set) var duration: Double?
     private(set) var audioLayout: String?
+    private(set) var isProtected = false
     private(set) var phase: Phase = .idle
     private(set) var progress: Double = 0
     private(set) var remaining: Double?
@@ -87,7 +88,7 @@ final class DVDImporter {
     }
 
     var canStart: Bool {
-        disc != nil && ffmpegURL != nil && !isBusy && !title.trimmingCharacters(in: .whitespaces).isEmpty
+        disc != nil && !isProtected && ffmpegURL != nil && !isBusy && !title.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     var discDetails: String {
@@ -152,6 +153,7 @@ final class DVDImporter {
         disc = found
         duration = nil
         audioLayout = nil
+        isProtected = false
         guard let found else { return }
         phase = .idle
         progress = 0
@@ -162,6 +164,40 @@ final class DVDImporter {
         genre = ""
         cover = nil
         Task { await probe(found) }
+        Task { await checkProtection(found) }
+    }
+
+    private func checkProtection(_ disc: DVDDisc) async {
+        let vobs = disc.vobs
+        let protected = await Task.detached(priority: .userInitiated) {
+            vobs.prefix(2).contains { Self.isScrambled($0) }
+        }.value
+        guard self.disc == disc else { return }
+        isProtected = protected
+    }
+
+    nonisolated static func isScrambled(_ url: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        let sectorSize: UInt64 = 2048
+        guard let end = try? handle.seekToEnd(), end >= sectorSize else { return false }
+        let sectors = end / sectorSize
+        let samples: UInt64 = 400
+        var scrambled = 0
+        var checked = 0
+        for index in 0..<samples {
+            let sector = (sectors * index) / samples
+            guard (try? handle.seek(toOffset: sector * sectorSize)) != nil,
+                  let data = try? handle.read(upToCount: Int(sectorSize)),
+                  data.count == Int(sectorSize) else { continue }
+            let bytes = [UInt8](data)
+            guard bytes[0] == 0, bytes[1] == 0, bytes[2] == 1, bytes[3] == 0xBA else { continue }
+            checked += 1
+            if bytes[0x14] & 0x30 != 0 {
+                scrambled += 1
+            }
+        }
+        return checked > 0 && scrambled > 0
     }
 
     func chooseCover() {

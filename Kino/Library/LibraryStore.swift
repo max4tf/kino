@@ -164,6 +164,13 @@ final class LibraryStore {
         try? context.save()
     }
 
+    func moveToTrash(_ movie: Movie, context: ModelContext) {
+        try? FileManager.default.trashItem(at: fileURL(for: movie), resultingItemURL: nil)
+        try? FileManager.default.removeItem(at: thumbnailURL(for: movie))
+        context.delete(movie)
+        try? context.save()
+    }
+
     func openFolder() {
         NSWorkspace.shared.open(folder)
     }
