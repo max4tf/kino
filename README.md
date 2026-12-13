@@ -42,14 +42,7 @@ Videodateien sind in `.gitignore` ausgeschlossen.
 
 Bei jedem Push auf `main` baut GitHub Actions die App und legt `Kino.dmg` als Artefakt am Build ab (Tab „Actions“).
 
-Ein Release mit Download-Link erstellst du so:
-
-```bash
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-Die DMG erscheint dann unter „Releases“. Die App ist nicht von Apple notarisiert: Beim ersten Start auf einem anderen Mac einmal in Systemeinstellungen → Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken.
+Ein Release mit Download-Link: auf GitHub unter „Releases“ → „Draft a new release“ einen neuen Tag mit höherer Version anlegen (z. B. `v0.1.1`) und „Publish release“ klicken. Nach ein paar Minuten hängt die DMG am Release. Die App ist nicht von Apple notarisiert: Beim ersten Start auf einem anderen Mac einmal in Systemeinstellungen → Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken.
 
 ## Automatische Updates
 
@@ -57,7 +50,7 @@ Beim Start prüft Kino, ob es auf GitHub ein neueres Release gibt (`releases/lat
 
 Voraussetzung: Die App liegt im Ordner „Programme“ (bzw. einem Ordner mit Schreibrechten). Beim Starten aus Xcode (Debug) wird nicht geprüft.
 
-Neue Version veröffentlichen: Tag mit höherer Versionsnummer pushen, z. B. `v0.1.1`.
+Neue Version veröffentlichen: neues Release mit höherer Versionsnummer anlegen, z. B. `v0.1.1`.
 
 ## Geplant
 
