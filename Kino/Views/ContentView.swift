@@ -60,6 +60,10 @@ struct ContentView: View {
         .onChange(of: selection) { _, _ in
             search = ""
         }
+        .onChange(of: library.discImagesInFolder) { _, urls in
+            guard !urls.isEmpty else { return }
+            importer.enqueue(urls, library: library, context: context, removeSource: true)
+        }
         .onChange(of: library.requestImport) { _, requested in
             guard requested else { return }
             library.requestImport = false

@@ -99,9 +99,12 @@ jobs:
         run: |
           APP=build/Build/Products/Release/Kino.app
           cd "$RUNNER_TEMP"
-          "$GITHUB_WORKSPACE/$APP/Contents/Resources/ffmpeg" -hide_banner -loglevel error -f lavfi -i testsrc=duration=60:size=720x576:rate=25 -f lavfi -i sine=duration=60 -target pal-dvd -y test-dvd.mpg
+          FF="$GITHUB_WORKSPACE/$APP/Contents/Resources/ffmpeg"
+          "$FF" -hide_banner -loglevel error -f lavfi -i testsrc=duration=75:size=720x576:rate=25 -f lavfi -i sine=duration=75 -target pal-dvd -y title1.mpg
+          "$FF" -hide_banner -loglevel error -f lavfi -i testsrc2=duration=110:size=720x576:rate=25 -f lavfi -i sine=frequency=880:duration=110 -target pal-dvd -y title2.mpg
           export VIDEO_FORMAT=PAL
-          dvdauthor -o dvd -t test-dvd.mpg
+          dvdauthor -o dvd -t title1.mpg
+          dvdauthor -o dvd -t title2.mpg
           dvdauthor -o dvd -T
           hdiutil makehybrid -udf -udf-volume-name KINO_TEST -o test.iso dvd
           ls -la dvd/VIDEO_TS test.iso

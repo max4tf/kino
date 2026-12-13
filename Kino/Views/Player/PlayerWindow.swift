@@ -31,8 +31,6 @@ struct PlayerScreen: View {
     @State private var showControls = true
     @State private var hideTask: Task<Void, Never>?
     @State private var scrubbing: Double?
-    @State private var mountedDevices: [String] = []
-    @State private var mountedPoints: [URL] = []
     @State private var lastSave = Date.distantPast
     @FocusState private var focused: Bool
 
@@ -301,49 +299,13 @@ struct PlayerScreen: View {
         }
         revealControls()
 
-        guard url.pathExtension.lowercased() == "iso" else {
-            model.load([url], start: resume)
-            return
-        }
-
-        let attachment = await MediaImporter.attachImage(url)
-        guard let mounts = attachment.mountPoints, !mounts.isEmpty else {
-            let detail = attachment.error.map { " (\($0))" } ?? ""
-            model.fail("Die ISO-Datei konnte nicht geöffnet werden\(detail).")
-            return
-        }
-        mountedDevices = attachment.devices
-        mountedPoints = mounts
-
-        let titles = await Task.detached(priority: .userInitiated) {
-            mounts.flatMap { MediaImporter.titleSets(in: $0) }
-        }.value
-        guard let main = titles.max(by: { $0.size < $1.size }) else {
-            model.fail("In der ISO wurde keine Video-DVD gefunden.")
-            return
-        }
-        let firstPart = main.vobs[0]
-        let scrambled = await Task.detached(priority: .userInitiated) {
-            MediaImporter.isScrambled(firstPart)
-        }.value
-        guard !scrambled else {
-            model.fail("Diese ISO ist kopiergeschützt und kann nicht abgespielt werden.")
-            return
-        }
-        model.load(main.vobs, start: resume)
+        model.load([url], start: resume)
     }
 
     private func stop() {
         hideTask?.cancel()
         save(position: model.position, duration: model.duration, force: true)
         model.shutdown()
-        let devices = mountedDevices
-        let points = mountedPoints
-        if !devices.isEmpty || !points.isEmpty {
-            Task.detached {
-                await MediaImporter.detach(devices, mountPoints: points)
-            }
-        }
     }
 
     private func save(position: Double, duration: Double, force: Bool) {

@@ -16,6 +16,7 @@ struct ImportJob: Identifiable, Equatable {
 
     let id = UUID()
     let source: URL
+    var removeSource = false
     var state: State = .waiting
     var progress: Double = 0
     var remaining: Double?
@@ -23,6 +24,10 @@ struct ImportJob: Identifiable, Equatable {
 
     var name: String {
         source.deletingPathExtension().lastPathComponent
+    }
+
+    var isDiscImage: Bool {
+        source.pathExtension.lowercased() == "iso"
     }
 
     var isRunning: Bool {
@@ -59,13 +64,14 @@ final class CancelFlag: @unchecked Sendable {
 @Observable
 @MainActor
 final class MediaImporter {
-    static var allExtensions: Set<String> { LibraryStore.videoExtensions }
+    static var allExtensions: Set<String> { LibraryStore.videoExtensions.union(["iso"]) }
 
     private(set) var jobs: [ImportJob] = []
 
     @ObservationIgnored private var running = false
     @ObservationIgnored private var activeJob: UUID?
     @ObservationIgnored private var cancelFlag: CancelFlag?
+    @ObservationIgnored private var handledSources: Set<URL> = []
 
     var isActive: Bool {
         jobs.contains { $0.isOpen }
@@ -83,10 +89,15 @@ final class MediaImporter {
         return panel.runModal() == .OK ? panel.urls : []
     }
 
-    func enqueue(_ urls: [URL], library: LibraryStore, context: ModelContext) {
-        let accepted = urls.filter { Self.allExtensions.contains($0.pathExtension.lowercased()) }
+    func enqueue(_ urls: [URL], library: LibraryStore, context: ModelContext, removeSource: Bool = false) {
+        let accepted = urls.filter {
+            Self.allExtensions.contains($0.pathExtension.lowercased()) && !(removeSource && handledSources.contains($0))
+        }
         guard !accepted.isEmpty else { return }
-        jobs.append(contentsOf: accepted.map { ImportJob(source: $0) })
+        if removeSource {
+            handledSources.formUnion(accepted)
+        }
+        jobs.append(contentsOf: accepted.map { ImportJob(source: $0, removeSource: removeSource) })
         guard !running else { return }
         running = true
         Task {
@@ -136,15 +147,8 @@ final class MediaImporter {
 
         let ext = job.source.pathExtension.lowercased()
         if ext == "iso" {
-            update(job.id) { $0.state = .checking }
-            if let problem = await Self.checkDiscImage(job.source) {
-                update(job.id) { $0.state = .failed(problem) }
-                return
-            }
-            if flag.isCancelled {
-                update(job.id) { $0.state = .cancelled }
-                return
-            }
+            await importDisc(job, library: library, flag: flag)
+            return
         }
 
         update(job.id) {
@@ -186,6 +190,113 @@ final class MediaImporter {
             $0.progress = 1
             $0.remaining = nil
             $0.state = .finished
+        }
+    }
+
+    private func importDisc(_ job: ImportJob, library: LibraryStore, flag: CancelFlag) async {
+        update(job.id) { $0.state = .checking }
+        guard let ffmpeg = MediaProbe.ffmpegURL else {
+            update(job.id) { $0.state = .failed("ffmpeg fehlt in der App.") }
+            return
+        }
+
+        let attachment = await Self.attachImage(job.source)
+        guard let mounts = attachment.mountPoints, !mounts.isEmpty else {
+            let detail = attachment.error.map { " (\($0))" } ?? ""
+            update(job.id) { $0.state = .failed("Die ISO-Datei konnte nicht geöffnet werden\(detail).") }
+            return
+        }
+
+        let analysis = await Task.detached(priority: .userInitiated) { () -> (URL, [DVDTitle], Bool)? in
+            guard let videoTS = mounts.compactMap({ DVDStructure.videoTSFolder(in: $0) }).first else { return nil }
+            let chosen = DVDStructure.selectTitles(DVDStructure.titles(in: videoTS))
+            let protected = Set(chosen.map { $0.vtsNumber }).contains { vts in
+                DVDStructure.titleVOBs(in: videoTS, vts: vts).first.map { Self.isScrambled($0) } ?? false
+            }
+            return (videoTS, chosen, protected)
+        }.value
+
+        var failure: String?
+        var saved = 0
+        var problems: [String] = []
+
+        if let analysis {
+            let (videoTS, titles, protected) = analysis
+            if titles.isEmpty {
+                failure = "Auf der DVD wurde kein Film gefunden."
+            } else if protected {
+                failure = "Diese DVD ist kopiergeschützt und kann nicht importiert werden."
+            } else {
+                update(job.id) {
+                    $0.state = .copying
+                    $0.progress = 0
+                    $0.remaining = nil
+                }
+                let parsed = LibraryStore.parse(job.name)
+                let totalSectors = Double(max(titles.reduce(UInt64(0)) { $0 + $1.sectorCount }, 1))
+                var done: Double = 0
+                let startedAt = Date()
+                let jobID = job.id
+
+                for (index, title) in titles.enumerated() {
+                    let scale = Double(title.sectorCount) / totalSectors
+                    let base = done
+                    let temporary = library.folder.appendingPathComponent(".import-\(job.id.uuidString)-\(index).mkv")
+                    let result = await Task.detached(priority: .userInitiated) {
+                        DVDStructure.extract(title, videoTS: videoTS, ffmpeg: ffmpeg, output: temporary, cancel: flag) { fraction in
+                            Task { @MainActor [weak self] in
+                                self?.reportCopy(base + fraction * scale, jobID: jobID, startedAt: startedAt)
+                            }
+                        }
+                    }.value
+                    done += scale
+
+                    if flag.isCancelled {
+                        try? FileManager.default.removeItem(at: temporary)
+                        break
+                    }
+                    guard result.success else {
+                        try? FileManager.default.removeItem(at: temporary)
+                        problems.append("Titel \(index + 1): \(result.error ?? "fehlgeschlagen")")
+                        continue
+                    }
+                    let name = titles.count > 1 ? "\(parsed.title) \(index + 1)" : parsed.title
+                    let target = Self.uniqueURL(in: library.folder, base: Self.fileBaseName(title: name, year: parsed.year), ext: "mkv")
+                    if (try? FileManager.default.moveItem(at: temporary, to: target)) != nil {
+                        saved += 1
+                    } else {
+                        try? FileManager.default.removeItem(at: temporary)
+                        problems.append("Titel \(index + 1): konnte nicht gespeichert werden")
+                    }
+                }
+                if saved == 0 && !flag.isCancelled {
+                    failure = problems.isEmpty ? "Der Film konnte nicht übernommen werden." : problems.joined(separator: " · ")
+                }
+            }
+        } else {
+            failure = "In der ISO wurde keine Video-DVD gefunden."
+        }
+
+        await Self.detach(attachment.devices, mountPoints: mounts)
+
+        if flag.isCancelled {
+            update(job.id) { $0.state = .cancelled }
+            return
+        }
+        if let failure {
+            update(job.id) { $0.state = .failed(failure) }
+            return
+        }
+        update(job.id) {
+            $0.progress = 1
+            $0.remaining = nil
+            $0.state = .finished
+            if !problems.isEmpty {
+                $0.note = "Übersprungen: " + problems.joined(separator: " · ")
+            }
+        }
+        if job.removeSource {
+            try? FileManager.default.trashItem(at: job.source, resultingItemURL: nil)
         }
     }
 

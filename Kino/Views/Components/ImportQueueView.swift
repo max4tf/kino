@@ -144,14 +144,14 @@ struct ImportJobRow: View {
         case .waiting:
             return "Wartet …"
         case .checking:
-            return "ISO wird geprüft …"
+            return job.isDiscImage ? "DVD wird gelesen …" : "Wird geprüft …"
         case .copying:
             let percent = Int((job.progress * 100).rounded())
             if let remaining = job.remaining, remaining > 5 {
                 let minutes = max(1, Int((remaining / 60).rounded()))
-                return "Wird kopiert · \(percent) % · noch ca. \(minutes) Min."
+                return "\(job.isDiscImage ? "Film wird übernommen" : "Wird kopiert") · \(percent) % · noch ca. \(minutes) Min."
             }
-            return "Wird kopiert · \(percent) %"
+            return "\(job.isDiscImage ? "Film wird übernommen" : "Wird kopiert") · \(percent) %"
         case .finished:
             return "In der Mediathek"
         case .failed(let message):

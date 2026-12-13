@@ -19,7 +19,7 @@ struct StorageInfo {
 final class LibraryStore {
     static let videoExtensions: Set<String> = [
         "mp4", "m4v", "mov", "mkv", "avi", "webm", "m2ts", "mts", "ts",
-        "mpg", "mpeg", "vob", "wmv", "flv", "iso"
+        "mpg", "mpeg", "vob", "wmv", "flv"
     ]
     static let appleExtensions: Set<String> = ["mp4", "m4v", "mov"]
 
@@ -28,6 +28,7 @@ final class LibraryStore {
     var isScanning = false
     var requestImport = false
     var thumbnailVersion = 0
+    var discImagesInFolder: [URL] = []
 
     @ObservationIgnored private let cache = NSCache<NSString, NSImage>()
     @ObservationIgnored private var probed: Set<UUID> = []
@@ -67,6 +68,10 @@ final class LibraryStore {
             options: [.skipsHiddenFiles]
         )) ?? []
         let videos = files.filter { Self.videoExtensions.contains($0.pathExtension.lowercased()) }
+        let discImages = files.filter { $0.pathExtension.lowercased() == "iso" }
+        if discImages != discImagesInFolder {
+            discImagesInFolder = discImages
+        }
         let names = Set(videos.map(\.lastPathComponent))
 
         let existing = (try? context.fetch(FetchDescriptor<Movie>())) ?? []
