@@ -53,20 +53,39 @@ jobs:
             CODE_SIGN_STYLE=Manual \
             build
 
+      - name: ffmpeg aus Cache laden
+        id: ffcache
+        uses: actions/cache@v4
+        with:
+          path: ffmpeg-bin/ffmpeg
+          key: ffmpeg-macos-arm64-v1
+
+      - name: ffmpeg herunterladen
+        if: steps.ffcache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ffmpeg-bin ffmpeg-extract
+          for attempt in 1 2 3 4 5; do
+            if curl -fL --retry 3 --retry-delay 5 -o ffmpeg.zip "https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/ffmpeg.zip"; then
+              break
+            fi
+            echo "Download fehlgeschlagen, neuer Versuch in 20 Sekunden"
+            sleep 20
+          done
+          unzip -o ffmpeg.zip -d ffmpeg-extract
+          FF=$(find ffmpeg-extract -type f -name ffmpeg | head -1)
+          cp "$FF" ffmpeg-bin/ffmpeg
+          chmod +x ffmpeg-bin/ffmpeg
+
       - name: ffmpeg einbetten
-        continue-on-error: true
         run: |
           APP=build/Build/Products/Release/Kino.app
-          curl -fL --retry 3 -o ffmpeg.zip "https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/ffmpeg.zip"
-          mkdir -p ffmpeg-bin
-          unzip -o ffmpeg.zip -d ffmpeg-bin
-          FF=$(find ffmpeg-bin -type f -name ffmpeg | head -1)
-          file "$FF"
-          cp "$FF" "$APP/Contents/Resources/ffmpeg"
+          file ffmpeg-bin/ffmpeg | grep -q arm64
+          cp ffmpeg-bin/ffmpeg "$APP/Contents/Resources/ffmpeg"
           chmod +x "$APP/Contents/Resources/ffmpeg"
           codesign --force -s - "$APP/Contents/Resources/ffmpeg"
           codesign --force --deep -s - "$APP"
-          "$APP/Contents/Resources/ffmpeg" -hide_banner -encoders | grep -E "h264_videotoolbox|libx264|aac " || true
+          "$APP/Contents/Resources/ffmpeg" -hide_banner -encoders | grep -q h264_videotoolbox
+          echo "ffmpeg eingebettet"
 
       - name: DMG erstellen
         run: |
